@@ -5,6 +5,7 @@ import { pushLocal, signIn, signOut, startSync, syncAvailable, watchAuth } from 
 import { emptyStore } from './store.js'
 
 const USER_KEY = 'mealtime-picks:user'
+const SIGN_IN_TIMEOUT_MS = 25000
 
 function rememberUser(u) {
   try {
@@ -105,7 +106,10 @@ export function useAccount(store, setStore) {
       setError('')
       setAsked(true)
       try {
-        await signIn()
+        await Promise.race([
+          signIn(),
+          new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('Sign-in timed out'), { code: 'timeout' })), SIGN_IN_TIMEOUT_MS)),
+        ])
         setSignedOut(false)
       } catch (e) {
         const code = e?.code ?? ''
@@ -114,9 +118,12 @@ export function useAccount(store, setStore) {
         else if (code.includes('network-request-failed')) setError("Couldn't reach Google. Check your connection and try again.")
         // Apple's browser engine (every browser on iPhone/iPad, Safari on Mac)
         // blocks the cross-site storage the sign-in window needs while the app
-        // and Firebase's sign-in page are on different sites, so the window
-        // just closes. Say so, instead of looking like a cancel.
-        else if (code.includes('popup-closed') && appleWebKit()) setError("Sign-in didn't finish. On iPhone, iPad and Safari it can't work yet; use Chrome on a computer or Android for now.")
+        // and Firebase's sign-in page are on different sites. Usually the
+        // window just closes (popup-closed); if it doesn't even get that far,
+        // it hangs instead, which the timeout above turns into the same
+        // message rather than leaving the tap looking like it did nothing.
+        else if ((code.includes('popup-closed') || code === 'timeout') && appleWebKit()) setError("Sign-in didn't finish. On iPhone, iPad and Safari it can't work yet; use Chrome on a computer or Android for now.")
+        else if (code === 'timeout') setError("Sign-in didn't finish. Try again.")
         else if (!code.includes('popup-closed') && !code.includes('cancelled-popup')) setError(`Couldn't sign in (${code || 'unknown error'}). Try again.`)
       }
     },
