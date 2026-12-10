@@ -96,5 +96,10 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+      - name: Give the artifact API a moment to catch up
+        # deploy-pages can run before GitHub's artifact index has the upload
+        # above, erroring as if it were never uploaded - a known race, not a
+        # real failure. A short pause avoids a day's worth of failed retries.
+        run: sleep 15
       - id: pages
         uses: actions/deploy-pages@v4
