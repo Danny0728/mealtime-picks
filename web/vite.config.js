@@ -40,6 +40,10 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallback: 'index.html',
+        // Firebase's own sign-in popup page lives at this same origin now
+        // (authDomain is this site) - don't let the SW serve the app shell
+        // for it, or the popup never reaches Firebase's real auth handler.
+        navigateFallbackDenylist: [/^\/__\//],
         runtimeCaching: [
           {
             // Fresh catalog when online, last week's when offline.
