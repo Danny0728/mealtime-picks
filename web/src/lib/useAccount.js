@@ -112,6 +112,11 @@ export function useAccount(store, setStore) {
         if (code.includes('popup-blocked')) setError('Pop-up blocked. Allow pop-ups, or open the app in your browser to sign in.')
         else if (code.includes('unauthorized-domain')) setError(`Sign-in isn't allowed from ${location.hostname}. Open the app at localhost or its usual web address.`)
         else if (code.includes('network-request-failed')) setError("Couldn't reach Google. Check your connection and try again.")
+        // Apple's browser engine (every browser on iPhone/iPad, Safari on Mac)
+        // blocks the cross-site storage the sign-in window needs while the app
+        // and Firebase's sign-in page are on different sites, so the window
+        // just closes. Say so, instead of looking like a cancel.
+        else if (code.includes('popup-closed') && appleWebKit()) setError("Sign-in didn't finish. On iPhone, iPad and Safari it can't work yet; use Chrome on a computer or Android for now.")
         else if (!code.includes('popup-closed') && !code.includes('cancelled-popup')) setError(`Couldn't sign in (${code || 'unknown error'}). Try again.`)
       }
     },
@@ -127,4 +132,12 @@ export function useAccount(store, setStore) {
       setUser(null)
     },
   }
+}
+
+// iPhone/iPad (any browser) or Safari on a Mac.
+function appleWebKit() {
+  const ua = navigator.userAgent
+  const ios = /iP(hone|ad|od)/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1)
+  const safari = /Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox|Android/.test(ua)
+  return ios || safari
 }

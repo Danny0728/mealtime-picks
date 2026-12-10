@@ -3,7 +3,8 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// On GitHub Pages the site lives under /<repo>/; the deploy workflow sets BASE_PATH.
+// Served from the root on Firebase Hosting. BASE_PATH is only for hosting
+// under a sub-path (e.g. a GitHub Pages project site at /<repo>/).
 const base = process.env.BASE_PATH ?? '/'
 
 export default defineConfig({

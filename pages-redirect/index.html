@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- The old address (GitHub Pages). The app moved to Firebase Hosting so
+     sign-in works on iPhone, iPad and Safari; this page sends people there,
+     bringing this device's saved setup, watchlist and ratings along in the
+     link's #fragment (never sent to any server). The deploy workflow fills
+     in __TARGET__. The unpacking side is web/src/lib/migrate.js. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mealtime Picks has moved</title>
+  <meta name="robots" content="noindex" />
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0A0A0E; color: #F4EFE6; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center; padding: 20px; box-sizing: border-box; }
+    a { color: #F2B544; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <p style="font-size: 40px; margin: 0">🍜</p>
+    <h1 style="font-size: 22px">Mealtime Picks has moved</h1>
+    <p>Taking you there… If nothing happens, <a id="go" href="__TARGET__">open the new address</a>.</p>
+  </main>
+  <script>
+    (async () => {
+      const target = '__TARGET__'
+      let fragment = location.hash
+      try {
+        const raw = localStorage.getItem('mealtime-picks:v1')
+        if (raw && typeof CompressionStream === 'function') {
+          const gz = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
+          const bytes = new Uint8Array(gz)
+          let s = ''
+          for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+          fragment = '#import=' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+        }
+      } catch (e) {
+        // storage blocked or too old a browser: go without the data
+      }
+      const url = target + location.search + fragment
+      document.getElementById('go').href = url
+      location.replace(url)
+    })()
+  </script>
+</body>
+</html>
