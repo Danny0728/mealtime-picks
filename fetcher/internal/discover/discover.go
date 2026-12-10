@@ -1,4 +1,4 @@
-// Package discover decides what to search for each week. Nothing is limited
+// Package discover decides what to search for each run. Nothing is limited
 // to a fixed list of subreddits: queries are generated from the household's
 // languages and the titles they liked, Reddit-wide search finds threads in
 // any community, and communities that keep producing good picks earn extra
@@ -106,7 +106,7 @@ type Query struct {
 	Subreddit string // set for trusted-community searches
 }
 
-// RedditQueries builds this week's searches within the budget.
+// RedditQueries builds this run's searches within the budget.
 func RedditQueries(seeds, phrases, langs []string, fb *Feedback, st *state.State, budget, trustedBudget int, now time.Time) []Query {
 	var pool []Query
 	kinds := []string{"movies", "web series", "shows", "documentaries"}
@@ -137,10 +137,10 @@ func RedditQueries(seeds, phrases, langs []string, fb *Feedback, st *state.State
 		pool = append(pool, Query{Text: s})
 	}
 
-	// Rotate through the generated pool week by week so every run explores
+	// Rotate through the generated pool day by day so every run explores
 	// a different slice instead of repeating the same searches.
-	week := now.Unix() / (7 * 24 * 3600)
-	r := rand.New(rand.NewSource(week))
+	day := now.Unix() / (24 * 3600)
+	r := rand.New(rand.NewSource(day))
 	r.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
 
 	out := append([]Query{}, personal...)
@@ -165,7 +165,7 @@ func RedditQueries(seeds, phrases, langs []string, fb *Feedback, st *state.State
 	sort.Slice(venues, func(i, j int) bool { return venues[i].t > venues[j].t })
 	terms := []string{"recommend", "underrated", "hidden gem", "must watch"}
 	for i := 0; i < len(venues) && i < trustedBudget; i++ {
-		out = append(out, Query{Text: terms[int(hash(venues[i].v.Name)+uint32(week))%len(terms)], Subreddit: venues[i].v.Name})
+		out = append(out, Query{Text: terms[int(hash(venues[i].v.Name)+uint32(day))%len(terms)], Subreddit: venues[i].v.Name})
 	}
 	return dedupe(out)
 }
@@ -205,7 +205,7 @@ func GoodThread(t model.Thread, st *state.State, now time.Time) bool {
 	return recTitle.MatchString(t.Title)
 }
 
-// InstagramTags picks this week's hashtags: the core set plus rotating tags
+// InstagramTags picks this run's hashtags: the core set plus rotating tags
 // that kept appearing next to good recommendation captions, never exceeding
 // Meta's unique-hashtag allowance for the rolling 7-day window.
 func InstagramTags(core []string, rotating, allowance int, st *state.State, now time.Time) []string {

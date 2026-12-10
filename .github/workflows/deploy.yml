@@ -5,12 +5,13 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  workflow_call: # the weekly fetch calls this after updating the catalog
+  workflow_call: # the daily fetch calls this after updating the catalog
 
 permissions:
   contents: read
   pages: write
   id-token: write
+  checks: write # the Firebase deploy action reports a check
 
 concurrency:
   group: pages
@@ -36,13 +37,12 @@ jobs:
         working-directory: web
         run: npm ci && npm test
 
+  # The app lives on Firebase Hosting (https://<project>.web.app): sign-in runs
+  # on the app's own address there, which iPhone, iPad and Safari require.
   deploy:
     if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,20 +57,44 @@ jobs:
         env:
           # Firebase web config for sign-in and sync (missing = sign-in hidden).
           VITE_FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
-          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
+          # Sign-in on the app's own address, not <project>.firebaseapp.com.
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_PROJECT_ID }}.web.app
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET }}
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
           # The owner's Firebase user ID: shows the Vault and Search controls to them only.
           VITE_ADMIN_UID: ${{ secrets.ADMIN_UID }}
+        run: npm ci && npm run build # served from the root, so the default base
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ secrets.FIREBASE_PROJECT_ID }}
+          channelId: live
+
+  # The old GitHub Pages address now only sends people to the new one,
+  # bringing this device's data along (see pages-redirect/index.html).
+  redirect:
+    if: github.event_name != 'pull_request'
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Point the redirect at the new address
+        env:
+          TARGET: https://${{ secrets.FIREBASE_PROJECT_ID }}.web.app/
         run: |
-          # Pages serves the site under /<repo>/
-          export BASE_PATH="/${GITHUB_REPOSITORY#*/}/"
-          npm ci && npm run build
+          mkdir site
+          sed "s|__TARGET__|$TARGET|g" pages-redirect/index.html > site/index.html
+          cp site/index.html site/404.html
+          cp pages-redirect/sw.js site/sw.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: web/dist
+          path: site
       - id: pages
         uses: actions/deploy-pages@v4

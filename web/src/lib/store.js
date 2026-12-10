@@ -2,7 +2,7 @@
 // Its shape is also the backup file the weekly pipeline reads as
 // data/feedback.json, so feedback here tunes the search for next week.
 
-const KEY = 'mealtime-picks:v1'
+export const KEY = 'mealtime-picks:v1'
 const MAX_HISTORY = 1000
 
 export const ALL_PLATFORMS = [

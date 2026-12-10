@@ -17,6 +17,19 @@ export function syncAvailable() {
   return Boolean(firebaseConfig)
 }
 
+// Safari only treats `window.open` as user-initiated when it happens in the
+// same tick as the tap; the dynamic import() below (fetching Firebase's auth
+// code on a cold start) yields to the network first, so by the time
+// signInWithPopup runs, Safari no longer trusts it. Pre-fetching as soon as
+// the sign-in button could be shown (not on every page) means the import is
+// already cached by the time someone actually taps it, giving the pop-up the
+// best chance of working anywhere it's not fundamentally blocked (see the
+// Apple-specific message in useAccount.js for where it still can't).
+export function preload() {
+  if (!firebaseConfig) return
+  load().catch(() => {}) // best-effort; signIn() surfaces the real error
+}
+
 async function load() {
   if (fb) return fb
   const [app, auth, firestore] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')])

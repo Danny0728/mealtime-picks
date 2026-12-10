@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ALL_LANGUAGES, ALL_PLATFORMS, exportBackup, importBackup } from '../lib/store.js'
+import { preload } from '../lib/sync.js'
 import { Chip, Section } from '../components/ui.jsx'
 import Backdrop from '../components/Backdrop.jsx'
 
@@ -28,6 +29,10 @@ export function Avatar({ user, size = 40 }) {
 
 function AccountSection({ account }) {
   const { user, status, error, signedOut } = account
+  // Fetch Firebase's auth code as soon as the Sign-in button could be
+  // tapped, not when it actually is: a cold import() right before
+  // signInWithPopup is what breaks Safari's pop-up trust (see sync.js).
+  useEffect(() => { preload() }, [])
   return (
     <Section title="Your account">
       <div className="flex flex-col gap-3 rounded-2xl border border-hair bg-card p-4">
