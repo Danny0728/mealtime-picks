@@ -4,6 +4,7 @@ import { pick, updateWeights } from './lib/picker.js'
 import { readShareParams } from './lib/share.js'
 import { applyTheme } from './lib/theme.js'
 import { toast } from './lib/toast.js'
+import { nudgeDismissal } from './lib/nudge.js'
 import { stampChanges } from './lib/merge.js'
 import { useAccount } from './lib/useAccount.js'
 import Setup from './screens/Setup.jsx'
@@ -65,6 +66,18 @@ export default function App() {
   const account = useAccount(store, setStore)
   const vault = useVault(account.user)
   const loves = usePopular(account.user, store)
+
+  // The sign-in nudge is dismissed once per device; signing in counts too.
+  const [dismissal] = useState(() => nudgeDismissal())
+  const [nudgeDismissed, setNudgeDismissed] = useState(dismissal.read)
+  const dismissNudge = () => {
+    dismissal.remember()
+    setNudgeDismissed(true)
+  }
+  useEffect(() => {
+    if (account.user) dismissNudge()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(account.user)])
 
   // Short notes from anywhere (lib/toast.js), e.g. "Copied the title".
   const [note, setNote] = useState('')
@@ -209,6 +222,8 @@ export default function App() {
 
   const common = { store, update, go, catalog, byId, account, vault }
 
+  const home = <PickScreen {...common} onPick={runPick} onFeedback={giveFeedback} nudgeDismissed={nudgeDismissed} onDismissNudge={dismissNudge} />
+
   let screen
   switch (route) {
     case 'setup':
@@ -224,7 +239,7 @@ export default function App() {
       // The owner's tool; anyone else landing here gets the home screen.
       screen = vault.admin
         ? <Search {...common} onSeen={toggleSeen} onLater={toggleLater} />
-        : <PickScreen {...common} onPick={runPick} onFeedback={giveFeedback} />
+        : home
       break
     case 'vault':
       screen = <Vault {...common} onLater={toggleLater} />
@@ -246,11 +261,11 @@ export default function App() {
           onShuffle={() => runPick(results.ask, results.picks.flatMap((p) => p.items.map((i) => i.id)))}
         />
       ) : (
-        <PickScreen {...common} onPick={runPick} onFeedback={giveFeedback} />
+        home
       )
       break
     default:
-      screen = <PickScreen {...common} onPick={runPick} onFeedback={giveFeedback} />
+      screen = home
   }
 
   // Phone-width column; laptops get the room (each screen decides how to use it).
