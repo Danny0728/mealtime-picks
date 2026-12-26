@@ -201,6 +201,7 @@ export function pick(catalog, store, ask, rng = Math.random, keep = null) {
   const w = { ...DEFAULT_WEIGHTS, ...(store.weights ?? {}) }
   const { taken, liked, disliked, saved, recentShown } = historySets(store)
   const byId = new Map(catalog.items.map((it) => [it.id, it]))
+  const recent = { titles: recentShown, channels: channelCounts(recentShown, byId) }
   const items = (ids) => ids.map((id) => byId.get(id)).filter(Boolean)
   const taste = { liked: items(liked), disliked: items(disliked), saved: items(saved) }
   const vault = new Set(store.vault ?? []) // ids in the owner's Vault (not saved in the store)
@@ -223,7 +224,7 @@ export function pick(catalog, store, ask, rng = Math.random, keep = null) {
     const f = fit(item, slot)
     if (item.kind === 'youtube' && f.short && rel >= 0.15) shortVideos.push({ item, rel })
     if (f.score <= 0 || f.short) continue
-    const c = scoreOne(item, rel, f, w, taste, recentShown)
+    const c = scoreOne(item, rel, f, w, taste, recent)
     // Asking for anime is asking for Japanese with subtitles: no penalty then.
     if (isSubtitled(item, store.settings) && mood !== 'anime') c.score -= SUBTITLE_PENALTY
     // The owner's hand-picked must-watch titles get a nudge and say so.
@@ -235,19 +236,23 @@ export function pick(catalog, store, ask, rng = Math.random, keep = null) {
   }
 
   // Two short videos that together fill the slot (the YouTube "double bill").
-  for (const combo of combos(shortVideos, slot)) {
-    candidates.push(scoreCombo(combo, w, taste, recentShown, slot))
-  }
+  // The best few compete with everything else; the rest are only for a slot
+  // that would otherwise stay empty.
+  const doubles = combos(shortVideos, slot).map((c) => scoreCombo(c, w, taste, recent, slot))
+  candidates.push(...doubles.slice(0, 4))
+  const spare = doubles.slice(4)
 
   // Mood is a filter when there is enough to choose from, a preference otherwise.
-  let pool = candidates
+  // Each tier is only used when the ones before it have nothing available.
+  let tiers = [candidates, spare]
   let moodMatched = true
   if (moods.length) {
-    const strict = candidates.filter((c) => c.factors.r >= 0.2)
+    const onMood = (c) => c.factors.r >= 0.2
+    const strict = candidates.filter(onMood)
     moodMatched = strict.length >= 3
-    pool = strict.length >= 6 ? strict : candidates
+    if (strict.length >= 6) tiers = [strict, spare.filter(onMood), [...candidates, ...spare].filter((c) => !onMood(c))]
   }
-  pool.sort((a, b) => b.score - a.score)
+  for (const t of tiers) t.sort((a, b) => b.score - a.score)
 
   let picks = []
   if (keep) {
@@ -256,7 +261,9 @@ export function pick(catalog, store, ask, rng = Math.random, keep = null) {
     const cont = continuePick(store, byId, slot, ask.who)
     if (cont) picks.push(cont)
   }
-  return { picks: diversify(pool, picks, 3, rng), poolSize: pool.length, moodMatched }
+  // Asking for only anime is asking for Japanese, so no local title is pushed in.
+  const wantLocal = !(moods.length === 1 && moods[0] === 'anime')
+  return { picks: diversify(tiers, picks, 3, rng, store.settings.languages, wantLocal), poolSize: tiers[0].length, moodMatched }
 }
 
 function personalOf(item, taste) {
@@ -278,11 +285,26 @@ function personalOf(item, taste) {
   return { value: plus - 0.7 * minus, because: best, via }
 }
 
-function scoreOne(item, rel, f, w, taste, recentShown) {
+// How often each channel was shown lately, from the titles that were shown.
+function channelCounts(recentShown, byId) {
+  const counts = new Map()
+  for (const [id, n] of recentShown) {
+    const channel = byId.get(id)?.channel
+    if (channel) counts.set(channel, (counts.get(channel) ?? 0) + n)
+  }
+  return counts
+}
+
+// Don't keep showing the same skipped title, and rest its channel for a while too.
+function shownPenalty(item, recent) {
+  return 0.08 * (recent.titles.get(item.id) ?? 0) + Math.min(0.3, 0.1 * (recent.channels.get(item.channel) ?? 0))
+}
+
+function scoreOne(item, rel, f, w, taste, recent) {
   const personal = personalOf(item, taste)
   const factors = { q: item.q ?? 0, r: rel, p: personal.value, g: item.gem ?? 0, f: f.score }
   let score = FACTORS.reduce((s, k) => s + w[k] * factors[k], 0)
-  score -= 0.08 * (recentShown.get(item.id) ?? 0) // don't keep showing the same skipped title
+  score -= shownPenalty(item, recent)
   return {
     key: item.id, kind: item.kind === 'tv' ? 'episodes' : 'single', items: [item],
     minutes: f.minutes, episodes: f.episodes, factors, score,
@@ -290,23 +312,32 @@ function scoreOne(item, rel, f, w, taste, recentShown) {
   }
 }
 
+// Pairs of short videos that fill the slot, best first, never two from one channel.
 function combos(shorts, slot) {
   shorts.sort((a, b) => (b.item.q + b.rel) - (a.item.q + a.rel))
-  const top = shorts.slice(0, 12)
+  // At most 2 per channel, so one busy channel can't crowd out the others.
+  const perChannel = new Map()
+  const top = shorts.filter(({ item: { channel } }) => {
+    if (!channel) return true
+    const n = (perChannel.get(channel) ?? 0) + 1
+    perChannel.set(channel, n)
+    return n <= 2
+  }).slice(0, 12)
   const out = []
   for (let i = 0; i < top.length; i++) {
     for (let j = i + 1; j < top.length; j++) {
       const a = top[i].item
       const b = top[j].item
+      if (a.channel && a.channel === b.channel) continue
       const total = a.runtime + b.runtime
       if (total >= slot.lo && total <= slot.hi) out.push({ a: top[i], b: top[j], total })
     }
   }
   out.sort((x, y) => (y.a.rel + y.b.rel + y.a.item.q + y.b.item.q) - (x.a.rel + x.b.rel + x.a.item.q + x.b.item.q))
-  return out.slice(0, 4)
+  return out
 }
 
-function scoreCombo(c, w, taste, recentShown, slot) {
+function scoreCombo(c, w, taste, recent, slot) {
   const pa = personalOf(c.a.item, taste)
   const pb = personalOf(c.b.item, taste)
   const factors = {
@@ -317,7 +348,7 @@ function scoreCombo(c, w, taste, recentShown, slot) {
     f: 1 - Math.abs(slot.target - c.total) / slot.target * 0.6,
   }
   let score = FACTORS.reduce((s, k) => s + w[k] * factors[k], 0)
-  score -= 0.08 * ((recentShown.get(c.a.item.id) ?? 0) + (recentShown.get(c.b.item.id) ?? 0))
+  score -= shownPenalty(c.a.item, recent) + shownPenalty(c.b.item, recent)
   return {
     key: `combo:${c.a.item.id}+${c.b.item.id}`, kind: 'combo', items: [c.a.item, c.b.item],
     minutes: c.total, factors, score,
@@ -325,18 +356,44 @@ function scoreCombo(c, w, taste, recentShown, slot) {
   }
 }
 
+// How much more alike two titles in the same language count as, in a home with
+// several languages.
+const SAME_LANG_SIM = 0.2
+
+// At least one pick is in a home language other than English, unless the best
+// one scores further than this below the best title available.
+const LOCAL_MARGIN = 0.2
+
 // MMR (maximal marginal relevance): each next pick trades a little score for
-// being different from what's already chosen. The last slot explores.
-function diversify(pool, chosen, n, rng) {
+// being different from what's already chosen. The last slot goes to a local
+// title if there is none yet, and otherwise sometimes explores.
+function diversify(tiers, chosen, n, rng, languages, wantLocal) {
+  const isLocal = (p) => p.items.some((i) => i.lang !== 'en' && languages.includes(i.lang))
   const out = [...chosen]
-  const used = new Set(out.flatMap((p) => p.items.map((i) => i.id)))
+  const used = new Set()
+  const usedChannels = new Set()
+  const usedLangs = new Set()
+  const use = (p) => {
+    for (const i of p.items) {
+      used.add(i.id)
+      if (i.channel) usedChannels.add(i.channel)
+      if (i.lang) usedLangs.add(i.lang)
+    }
+  }
+  out.forEach(use)
+  // Never the same title or YouTube channel twice, even if a slot stays empty.
+  const free = (c) => !c.items.some((i) => used.has(i.id) || usedChannels.has(i.channel))
   const lambda = 0.7
-  while (out.length < n && pool.length) {
+  while (out.length < n) {
     const explore = out.length === n - 1 && rng() < 0.35
-    const avail = pool.filter((c) => !c.items.some((i) => used.has(i.id)))
-    if (!avail.length) break
-    let next
-    if (explore && avail.length > 4) {
+    const avail = tiers.map((t) => t.filter(free)).find((t) => t.length)
+    if (!avail) break
+    let next = wantLocal && out.length === n - 1 && !out.some(isLocal)
+      ? avail.find((c) => isLocal(c) && c.score >= avail[0].score - LOCAL_MARGIN)
+      : null
+    if (next) {
+      // A local pick comes before exploring.
+    } else if (explore && avail.length > 4) {
       // Weighted random from ranks 3–25: a slightly adventurous pick.
       const slice = avail.slice(3, 25)
       const total = slice.reduce((s, c) => s + Math.max(c.score, 0.01), 0)
@@ -357,6 +414,7 @@ function diversify(pool, chosen, n, rng) {
           // With several moods asked for, spread the picks across them.
           if (c.mood && c.mood === p.mood) maxSim = Math.max(maxSim, 0.5)
         }
+        if (languages.length > 1 && c.items.some((i) => usedLangs.has(i.lang))) maxSim += SAME_LANG_SIM
         const mmr = lambda * c.score - (1 - lambda) * maxSim
         if (mmr > best) {
           best = mmr
@@ -365,7 +423,7 @@ function diversify(pool, chosen, n, rng) {
       }
     }
     out.push(next)
-    next.items.forEach((i) => used.add(i.id))
+    use(next)
   }
   return out
 }

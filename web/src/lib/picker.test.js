@@ -326,3 +326,178 @@ test('weights move toward what a liked pick was good at', () => {
   const sum = Object.values(w).reduce((a, b) => a + b, 0)
   assert.ok(Math.abs(sum - 1) < 0.01)
 })
+
+const ids = (picks) => picks.flatMap((p) => p.items.map((i) => i.id))
+const channels = (picks) => picks.flatMap((p) => p.items.map((i) => i.channel))
+const video = (id, channel, o) => item(id, yt({ channel, genres: [id], ...o }))
+const ask45 = { time: '45', moods: [], who: '18' }
+// The last slot takes the best title, or explores (first number under 0.35)
+// and lands somewhere different in the ranking.
+const RNGS = [[0.9], [0, 0], [0, 0.3], [0, 0.6], [0, 0.99]]
+
+test('one pick per channel: two strong videos from one channel, only one is picked', () => {
+  const cat = { items: [
+    video('a1', 'A', { q: 0.9 }), video('a2', 'A', { q: 0.88 }), video('a3', 'A', { q: 0.86 }),
+    ...['b', 'c', 'd', 'e', 'f', 'g'].map((id) => video(id, id, { q: 0.3 })),
+  ] }
+  for (const r of RNGS) {
+    const { picks } = pick(cat, store(), ask45, seq(...r))
+    assert.equal(picks.length, 3)
+    assert.equal(picks[0].key, 'a1')
+    assert.equal(new Set(channels(picks)).size, 3, `rng ${r}: ${ids(picks)}`)
+  }
+})
+
+test('one pick per channel: fewer picks rather than a repeat', () => {
+  const cat = { items: [video('a1', 'A', { q: 0.9 }), video('a2', 'A'), video('b', 'B')] }
+  assert.deepEqual(ids(pick(cat, store(), ask45, seq(0.9)).picks), ['a1', 'b'])
+})
+
+test('a combo never pairs the same channel', () => {
+  const cat = { items: [video('a1', 'A', { runtime: 20 }), video('a2', 'A', { runtime: 22 })] }
+  assert.deepEqual(pick(cat, store(), ask45, seq(0.9)).picks, [])
+  cat.items.push(video('b1', 'B', { runtime: 18, q: 0.1 }))
+  const { picks } = pick(cat, store(), ask45, seq(0.9))
+  assert.equal(picks.length, 1)
+  assert.deepEqual(channels(picks).sort(), ['A', 'B'])
+})
+
+test('a channel with many short videos does not crowd out combos with other channels', () => {
+  const cat = { items: [
+    ...Array.from({ length: 14 }, (_, i) => video(`a${i}`, 'A', { runtime: 20, q: 0.9 })),
+    video('b1', 'B', { runtime: 20, q: 0.1 }),
+  ] }
+  assert.deepEqual(channels(pick(cat, store(), ask45, seq(0.9)).picks).sort(), ['A', 'B'])
+})
+
+test('a lower-ranked combo fills the slot when the better ones would repeat a channel', () => {
+  const cat = { items: [
+    video('long', 'A', { q: 1, runtime: 45 }),
+    video('a1', 'A', { runtime: 20, q: 0.9 }), video('a2', 'A', { runtime: 20, q: 0.9 }),
+    video('b1', 'B', { runtime: 20, q: 0.2 }), video('c1', 'C', { runtime: 20, q: 0.2 }),
+  ] }
+  assert.deepEqual(ids(pick(cat, store(), ask45, seq(0.9)).picks).sort(), ['b1', 'c1', 'long'])
+})
+
+test('replacing one card: the channels of the kept picks are not repeated', () => {
+  const cat = { items: [
+    video('a1', 'A', { runtime: 20 }), video('b1', 'B', { runtime: 20 }), video('c1', 'C'),
+    video('a2', 'A', { q: 0.95 }), video('b2', 'B', { q: 0.95 }), video('c2', 'C', { q: 0.95 }), video('d1', 'D', { q: 0.1 }),
+  ] }
+  const [a1, b1, c1] = cat.items
+  const keep = [{ key: 'combo:a1+b1', kind: 'combo', items: [a1, b1] }, { key: 'c1', kind: 'single', items: [c1] }]
+  const { picks } = pick(cat, store({ seen: ['a1', 'b1', 'c1'] }), ask45, seq(0.9), keep)
+  assert.deepEqual(picks.slice(0, 2), keep)
+  assert.equal(picks[2].key, 'd1')
+})
+
+const shownAgo = (id, days, times = 1) => Array.from({ length: times }, () => ({ id, status: 'shown', at: Date.now() - days * 864e5 }))
+
+test('a channel shown in the previous round ranks below an equal video from a fresh channel', () => {
+  const cat = { items: [video('prev', 'A', { providers: ['prime'] }), video('rested', 'A'), video('fresh', 'B')] }
+  assert.deepEqual(ids(pick(cat, store(), ask45, seq(0.9)).picks), ['rested', 'fresh'], 'a tie without history')
+  assert.deepEqual(ids(pick(cat, store({ history: shownAgo('prev', 1) }), ask45, seq(0.9)).picks), ['fresh', 'rested'])
+})
+
+test('channel rest: 0.1 per showing in the last 5 days, at most 0.3, on top of the title penalty', () => {
+  const cat = { items: [video('prev', 'A', { providers: ['prime'] }), video('x', 'A')] }
+  const score = (history) => pick(cat, store({ history }), ask45, seq(0.9)).picks[0].score
+  const drop = (history) => Math.round((score([]) - score(history)) * 1000) / 1000
+  assert.equal(drop(shownAgo('prev', 1)), 0.1)
+  assert.equal(drop(shownAgo('prev', 1, 2)), 0.2)
+  assert.equal(drop(shownAgo('prev', 1, 6)), 0.3)
+  assert.equal(drop(shownAgo('prev', 6, 3)), 0)
+  assert.equal(drop(shownAgo('x', 1)), 0.18)
+  assert.equal(drop(shownAgo('gone-from-catalogue', 1)), 0)
+})
+
+test('channel rest counts for both halves of a combo', () => {
+  const cat = { items: [
+    video('prev', 'A', { providers: ['prime'] }),
+    video('a', 'A', { runtime: 20 }), video('b', 'B', { runtime: 20 }),
+  ] }
+  const score = (history) => pick(cat, store({ history }), ask45, seq(0.9)).picks[0].score
+  assert.equal(Math.round((score([]) - score(shownAgo('prev', 1))) * 1000) / 1000, 0.1)
+})
+
+test('one pick per channel: off-mood titles fill in when one channel has all the mood matches', () => {
+  const cat = { items: [
+    ...Array.from({ length: 7 }, (_, i) => video(`a${i}`, 'A', { moods: { sports: 0.9 } })),
+    video('b', 'B', { moods: {} }), video('c', 'C', { moods: {} }),
+  ] }
+  const { picks } = pick(cat, store(), { ...ask45, moods: ['sports'] }, seq(0.9))
+  assert.deepEqual(ids(picks), ['a0', 'b', 'c'])
+})
+
+const homes = [['hi', 'en'], ['en', 'hi']] // the order chips were tapped changes nothing
+const home = (languages, o) => {
+  const s = store(o)
+  s.settings.languages = languages
+  return s
+}
+const title = (id, lang, q, o) => item(id, { lang, q, genres: [id], ...o })
+
+test('languages are spread: a close title in another home language goes second', () => {
+  const cat = { items: [title('e1', 'en', 0.9), title('e2', 'en', 0.8), title('h1', 'hi', 0.6)] }
+  for (const l of homes) assert.deepEqual(ids(pick(cat, home(l), ask45, seq(0.9)).picks), ['e1', 'h1', 'e2'])
+})
+
+test('languages are not spread in a one-language home', () => {
+  const cat = { items: [title('h1', 'hi', 0.9), title('h2', 'hi', 0.6), title('e1', 'en', 0.75)] }
+  // e1 scores just under h2 after the subtitle penalty.
+  assert.deepEqual(ids(pick(cat, home(['hi']), ask45, seq(0.9)).picks), ['h1', 'h2', 'e1'])
+})
+
+// A score gap is 0.3 × the q gap (DEFAULT_WEIGHTS), so 0.2 is a q gap of 0.67.
+const askFunny = { ...ask45, moods: ['funny'] }
+const funny = (id, lang, q) => title(id, lang, q, { moods: { funny: 0.8 } })
+const sitcoms = () => [1, 2, 3, 4, 5, 6, 7, 8].map((n) => funny(`us${n}`, 'en', 0.9))
+const localIds = (picks) => ids(picks).filter((id) => id.startsWith('hi'))
+
+test('a Hindi + English home gets at least one Hindi comedy, even when exploring', () => {
+  // Just behind the sitcoms, and too far behind for spreading languages alone.
+  for (const q of [0.8, 0.4]) {
+    const cat = { items: [...sitcoms(), funny('hi1', 'hi', q), funny('hi2', 'hi', q - 0.05)] }
+    for (const l of homes) {
+      for (const r of RNGS) {
+        const { picks } = pick(cat, home(l), askFunny, seq(...r))
+        assert.equal(picks.length, 3)
+        assert.ok(localIds(picks).includes('hi1'), `q ${q}, home ${l}, rng ${r}: ${ids(picks)}`)
+      }
+    }
+  }
+})
+
+test('a local title more than 0.2 below the best is not forced in', () => {
+  const locals = (q) => localIds(pick({ items: [...sitcoms(), funny('hi1', 'hi', q)] }, home(['hi', 'en']), askFunny, seq(0.9)).picks)
+  assert.deepEqual(locals(0.25), ['hi1'], '0.195 below')
+  assert.deepEqual(locals(0.2), [], '0.21 below')
+})
+
+test('an English-only home is not given a local pick, and still explores', () => {
+  // 0.155 below the best, subtitle penalty included.
+  const cat = { items: [...sitcoms(), funny('hi1', 'hi', 0.65)] }
+  assert.deepEqual(localIds(pick(cat, home(['en']), askFunny, seq(0.9)).picks), [])
+  const { picks } = pick(cat, home(['en']), askFunny, seq(0, 0))
+  assert.deepEqual(localIds(picks), [])
+  assert.equal(picks[2].explore, true)
+})
+
+test('anime as the only mood is not overridden by a local pick', () => {
+  const anime = (id, lang, q) => title(id, lang, q, { moods: { anime: 0.8 } })
+  const cat = { items: [...[1, 2, 3, 4, 5, 6].map((n) => anime(`ja${n}`, 'ja', 0.9)), anime('hi1', 'hi', 0.4)] }
+  const locals = (moods) => localIds(pick(cat, home(['hi', 'en']), { ...ask45, moods }, seq(0.9)).picks)
+  assert.deepEqual(locals(['anime']), [])
+  assert.deepEqual(locals(['anime', 'funny']), ['hi1'], 'only when it is the only mood')
+})
+
+test('replacing one card: a local pick comes in only if none of the kept ones is local', () => {
+  const cat = { items: [...sitcoms(), funny('hi1', 'hi', 0.4), funny('hi2', 'hi', 0.4)] }
+  const card = (id) => ({ key: id, kind: 'single', items: [cat.items.find((i) => i.id === id)] })
+  const replace = (kept, r) => {
+    const s = home(['hi', 'en'], { seen: [...kept, 'us3'] })
+    return ids(pick(cat, s, askFunny, seq(...r), kept.map(card)).picks)
+  }
+  for (const r of RNGS) assert.equal(replace(['us1', 'us2'], r)[2], 'hi1', `rng ${r}`)
+  assert.equal(replace(['us1', 'hi1'], [0.9])[2], 'us2')
+})
