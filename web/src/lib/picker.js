@@ -390,7 +390,8 @@ function continuePick(store, byId, slot, who) {
 
 function reasonFor(item, f, personal) {
   if (personal.because && f.p >= 0.3) return `Close to ${personal.because.name}, which you ${personal.via}.`
-  if (item.threads >= 3 && item.gem >= 0.6) return `A hidden gem: recommended in ${item.threads} threads, but not widely seen.`
+  // The fetcher decides `hidden` (ADR 0002); an older catalogue without it never makes the claim.
+  if (item.hidden === true && item.threads >= 3) return `A hidden gem: recommended in ${item.threads} threads, but not widely seen.`
   if (item.platforms >= 2) return `People keep recommending it on Reddit and YouTube.`
   if (item.threads >= 3) return `Recommended in ${item.threads} separate threads.`
   if (item.kind === 'youtube' && item.channel) return `From ${item.channel}.`

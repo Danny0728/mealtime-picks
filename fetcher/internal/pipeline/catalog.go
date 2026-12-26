@@ -42,6 +42,7 @@ type Item struct {
 	Safe      bool               `json:"safe"`
 	Quality   float64            `json:"q"`
 	Gem       float64            `json:"gem"`
+	Hidden    bool               `json:"hidden,omitempty"` // less seen than its language peers (ADR 0002)
 	Threads   int                `json:"threads,omitempty"`
 	Platforms int                `json:"platforms,omitempty"`
 	Moods     map[string]float64 `json:"moods,omitempty"`
@@ -152,6 +153,18 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 		return float64(i) / float64(len(gems))
 	}
 
+	// Votes differ hugely by language, so "less seen" is judged within one.
+	votesByLang := map[string][]int{}
+	for _, k := range keep {
+		if t := k.ts.Title; t.Kind != "youtube" {
+			votesByLang[t.Lang] = append(votesByLang[t.Lang], t.VoteCount)
+		}
+	}
+	peers := map[string]score.Peers{}
+	for lang, votes := range votesByLang {
+		peers[lang] = score.NewPeers(votes)
+	}
+
 	// The most-voted titles drive the "tap what you've already seen" grid.
 	byVotes := append([]scored{}, keep...)
 	sort.Slice(byVotes, func(i, j int) bool { return byVotes[i].ts.Title.VoteCount > byVotes[j].ts.Title.VoteCount })
@@ -192,6 +205,9 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 			// YouTube descriptions are mostly links and plugs; the title says enough.
 			it.Views = t.ViewCount
 		} else {
+			p := peers[t.Lang]
+			it.Gem = r2(gemRank(k.sig.Gem) * (1 - p.Pct(t.VoteCount)))
+			it.Hidden = p.Hidden(t.VoteCount)
 			it.Overview, it.Cert, it.CertUS, it.Cast = trimOverview(t.Overview, 300), t.Certification, t.CertUS, t.Cast
 			if t.VoteCount >= minRatingVotes {
 				it.Rating, it.Votes = math.Round(t.VoteAverage*10)/10, t.VoteCount

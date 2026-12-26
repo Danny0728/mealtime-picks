@@ -37,7 +37,7 @@ Mealtime Picks asks three questions (**how long have we got, what are we in the 
 | | |
 |---|---|
 | 🎯 **Three picks, not three hundred** | Matched to your time, mood and age rating, only from the platforms you have, and deliberately different from each other. |
-| 💎 **Hidden gems first** | Titles that people on Reddit and YouTube keep recommending but few have rated, so you find *Panchayat*, not *Friends* again. |
+| 💎 **Hidden gems first** | Titles that people on Reddit and YouTube keep recommending but few have rated, so you find *Gullak*, not *Friends* again. |
 | 📺 **Fits the time you have** | 20 minutes gets an episode or two short specials; a series you liked comes back as "continue: episodes 3–4". |
 | 🔒 **The Vault** | The owner's hand-picked must-watches. Everyone can browse them, and Vault titles get a small boost in picks. |
 | 🔥 **Popular** | What people using the app loved, ranked by a Wilson score so three loves out of three beats one lucky vote. |
@@ -78,7 +78,7 @@ flowchart LR
 1. **Discovery** (`fetcher/internal/discover`): queries are built each week from your languages, discovery phrases and the titles you loved ("shows like Panchayat"). Reddit-wide search finds threads in any community, and communities whose threads produce good picks earn extra searches. A rotating slice of the query space is explored each week.
 2. **Extraction** (`internal/extract`): comments are matched against a gazetteer of TMDB titles, longest match first. Short or common-word titles ("Up", "Dark") only count with a cue: bold, quotes, a list item, capitals or a nearby year. Same-name titles are told apart by year, movie-vs-series context and language.
 3. **Stance** (`internal/stance`): each mention is classified as recommending or warning against, with negation handling, a thread prior ("most overrated…" vs "recommend me…") and Hinglish/Marathi words written in Latin script. It also records aspects (funny, wholesome, slow, dark, not for kids) that feed moods and family safety.
-4. **Consensus** (`internal/score`): one vote per person per title, weighted by upvotes, community trust and the commenter's track record with your family. Quality is a Wilson lower bound times breadth across threads. The **gem score** divides that love by how many people have rated it on TMDB, so the obvious titles don't dominate.
+4. **Consensus** (`internal/score`): one vote per person per title, weighted by upvotes, community trust and the commenter's track record with your family. Quality is a Wilson lower bound times breadth across threads. The **gem score** weighs that love against how many people have rated the title on TMDB, compared with other titles in its language. Only a title in the less-rated half of its language, with under 1,000 ratings, is called a hidden gem, like *Gullak* (languages with under 20 titles use under 50 ratings instead).
 5. **Similarity and moods** (`internal/similar`): TF-IDF over what people say about each title plus its metadata, combined with co-mentions, into a top-12 neighbour list. Mood chips are scored the same way.
 6. **Picking** (`web/src/lib/picker.js`): on the device, the catalog is filtered to your platforms, languages, age rating, time and what you've seen, scored with weights your feedback tunes, and diversified with MMR. The third slot sometimes explores something new.
 

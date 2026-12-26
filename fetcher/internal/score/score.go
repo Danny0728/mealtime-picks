@@ -5,6 +5,7 @@ package score
 
 import (
 	"math"
+	"slices"
 
 	"mealtime/fetcher/internal/model"
 	"mealtime/fetcher/internal/state"
@@ -92,8 +93,8 @@ func Compute(ts *state.TitleState, st *state.State) Signals {
 	}
 	sig.Quality = math.Min(1, Wilson(sig.Love, sig.Love+sig.Against)*breadth*cross)
 
-	// Hidden gem: Reddit love divided by how many people have rated it on
-	// TMDB, so Breaking Bad scores modestly and a loved small film scores high.
+	// Raw gem: love divided by the log of its TMDB votes. The log barely
+	// discounts a hit, so the catalogue also scales it by Peers.Pct.
 	sig.Gem = sig.Love / math.Log(3+float64(ts.Title.VoteCount))
 
 	if sig.People > 0 {
@@ -103,6 +104,43 @@ func Compute(ts *state.TitleState, st *state.State) Signals {
 		}
 	}
 	return sig
+}
+
+// The hidden-gem limits of ADR 0002.
+const (
+	minPeers       = 20   // fewer titles than this is too few for a percentile
+	hiddenMaxVotes = 1000 // widely seen from here on, in any language
+	hiddenFewVotes = 50   // the limit when there are too few peers
+)
+
+// Peers holds the TMDB votes of every film and series in one language, sorted.
+type Peers []int
+
+func NewPeers(votes []int) Peers {
+	p := slices.Clone(votes)
+	slices.Sort(p)
+	return p
+}
+
+// Pct is the share of peers with strictly fewer votes, 0 to 1.
+func (p Peers) Pct(votes int) float64 {
+	if len(p) == 0 {
+		return 0
+	}
+	fewer, _ := slices.BinarySearch(p, votes)
+	return float64(fewer) / float64(len(p))
+}
+
+// Hidden reports whether a title is less seen than its language peers.
+// No votes at all says nothing, so it isn't hidden.
+func (p Peers) Hidden(votes int) bool {
+	if votes < 1 {
+		return false
+	}
+	if len(p) < minPeers {
+		return votes < hiddenFewVotes
+	}
+	return votes < hiddenMaxVotes && p.Pct(votes) < 0.5
 }
 
 func venueKey(m model.Mention) string {

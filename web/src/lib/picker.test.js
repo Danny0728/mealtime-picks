@@ -43,6 +43,17 @@ test('vault titles get a small boost and say so, but still obey filters', () => 
   assert.ok(!picks.some((p) => p.items[0].id === 'tamil'), 'a vault title still respects the language filter')
 })
 
+const reasonOf = (o) => pick({ items: [item('x', o)] }, store(), { time: 'any', moods: [], who: '18' }, seq(0.9)).picks[0].reason
+
+test('hidden gem label: the catalogue says hidden and 3 threads agree', () => {
+  assert.equal(reasonOf({ hidden: true, gem: 0.1, threads: 3 }), 'A hidden gem: recommended in 3 threads, but not widely seen.')
+  assert.doesNotMatch(reasonOf({ hidden: true, gem: 0.9, threads: 2 }), /hidden gem/)
+})
+
+test('hidden gem label: never from an older catalogue without the hidden field', () => {
+  assert.equal(reasonOf({ gem: 0.9, threads: 5 }), 'Recommended in 5 separate threads.')
+})
+
 test('certificates read as ages', () => {
   assert.equal(certAge('U'), 0)
   assert.equal(certAge('U/A 7+'), 7)
