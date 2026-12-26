@@ -31,6 +31,7 @@ func New(token, region string) *Client {
 	h := httpx.New(60 * time.Millisecond)
 	h.Headers["Authorization"] = "Bearer " + token
 	h.Headers["Accept"] = "application/json"
+	h.Secrets = []string{token}
 	return &Client{http: h, region: region, genres: map[string]map[int]string{}, logos: map[string]string{}}
 }
 

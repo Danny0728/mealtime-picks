@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ type Client struct {
 	HTTP     *http.Client
 	Interval time.Duration // minimum gap between requests
 	Headers  map[string]string
+	Secrets  []string // values that must never appear in error text
 
 	mu   sync.Mutex
 	last time.Time
@@ -63,14 +65,37 @@ var queryRe = regexp.MustCompile(`\?[^\s"'<>]*=[^\s"'<>]*`)
 
 func stripQueries(s string) string { return queryRe.ReplaceAllString(s, "") }
 
-// cleanError keeps the cause for errors.Is/As but drops query strings from its
-// text, so it is safe to log and to publish in a run summary.
-type cleanError struct{ cause error }
+// scrub removes the client's secrets, raw or URL-encoded, and query strings.
+func (c *Client) scrub(s string) string {
+	var values []string
+	for _, v := range c.Secrets {
+		if v == "" {
+			continue
+		}
+		values = append(values, v)
+		if enc := url.QueryEscape(v); enc != v {
+			values = append(values, enc)
+		}
+	}
+	// Longest first, so a secret inside another leaves no remainder.
+	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
+	for _, v := range values {
+		s = strings.ReplaceAll(s, v, "[redacted]")
+	}
+	return stripQueries(s)
+}
 
-func (e cleanError) Error() string { return stripQueries(e.cause.Error()) }
+// cleanError keeps the cause for errors.Is/As but scrubs its text, so it is
+// safe to log and to publish in a run summary.
+type cleanError struct {
+	cause error
+	text  string
+}
+
+func (e cleanError) Error() string { return e.text }
 func (e cleanError) Unwrap() error { return e.cause }
 
-func clean(err error) error {
+func (c *Client) clean(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -78,12 +103,12 @@ func clean(err error) error {
 	if errors.As(err, &ue) {
 		ue.URL, _, _ = strings.Cut(ue.URL, "?")
 	}
-	return cleanError{err}
+	return cleanError{cause: err, text: c.scrub(err.Error())}
 }
 
 // Do sends req (re-created by build on each attempt) and decodes JSON into out.
 func (c *Client) Do(ctx context.Context, build func() (*http.Request, error), out any) error {
-	return clean(c.do(ctx, build, out))
+	return c.clean(c.do(ctx, build, out))
 }
 
 func (c *Client) do(ctx context.Context, build func() (*http.Request, error), out any) error {
@@ -111,13 +136,13 @@ func (c *Client) do(ctx context.Context, build func() (*http.Request, error), ou
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-			lastErr = &StatusError{resp.StatusCode, truncate(stripQueries(string(body)))}
+			lastErr = &StatusError{resp.StatusCode, truncate(c.scrub(string(body)))}
 			retry, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
 			backoff(ctx, attempt, retry)
 			continue
 		}
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
-			return &StatusError{resp.StatusCode, truncate(stripQueries(string(body)))}
+			return &StatusError{resp.StatusCode, truncate(c.scrub(string(body)))}
 		}
 		if out == nil {
 			return nil

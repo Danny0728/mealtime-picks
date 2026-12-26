@@ -3,8 +3,10 @@ package httpx
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +50,66 @@ func TestErrorsCarryNoQueryString(t *testing.T) {
 				t.Errorf("error leaks the key: %v", err)
 			}
 		})
+	}
+}
+
+func TestErrorsRedactKnownSecrets(t *testing.T) {
+	old := backoffUnit
+	backoffUnit = time.Millisecond
+	t.Cleanup(func() { backoffUnit = old })
+
+	const encodable = "fake/key+one="
+	for name, tc := range map[string]struct {
+		secrets []string
+		code    int
+		body    string
+		want    string // the body as it must appear in the error
+	}{
+		"suspended consumer": {[]string{"SECRET"}, 403,
+			"Consumer 'api_key:SECRET' has been suspended",
+			"Consumer 'api_key:[redacted]' has been suspended"},
+		"retried status": {[]string{"SECRET"}, 500, "bad SECRET", "bad [redacted]"},
+		"empty secret":   {[]string{""}, 403, "plain text", "plain text"},
+		"url-encoded": {[]string{encodable}, 403,
+			"raw " + encodable + " encoded " + url.QueryEscape(encodable),
+			"raw [redacted] encoded [redacted]"},
+		"two secrets": {[]string{"fake-one", "fake-two"}, 403,
+			"fake-one and fake-two", "[redacted] and [redacted]"},
+		"one secret inside another": {[]string{"fake", "fake-long"}, 403,
+			"got fake-long", "got [redacted]"},
+		"secret across the truncation point": {[]string{"SECRETSECRET"}, 403,
+			strings.Repeat("a", 294) + "SECRETSECRET",
+			strings.Repeat("a", 294) + "[redac…"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := New(0)
+			c.Secrets = tc.secrets
+			c.HTTP.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: tc.code, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})
+			err := c.Get(context.Background(), "https://example.test/x", nil)
+			if want := fmt.Sprintf("http %d: %s", tc.code, tc.want); err == nil || err.Error() != want {
+				t.Errorf("got %v\nwant %s", err, want)
+			}
+		})
+	}
+}
+
+func TestTransportErrorsRedactKnownSecrets(t *testing.T) {
+	old := backoffUnit
+	backoffUnit = time.Millisecond
+	t.Cleanup(func() { backoffUnit = old })
+
+	cause := errors.New("proxy refused token SECRET")
+	c := New(0)
+	c.Secrets = []string{"SECRET"}
+	c.HTTP.Transport = roundTrip(func(*http.Request) (*http.Response, error) { return nil, cause })
+	err := c.Get(context.Background(), "https://example.test/x", nil)
+	if err == nil || strings.Contains(err.Error(), "SECRET") || !strings.Contains(err.Error(), "[redacted]") {
+		t.Errorf("want a redacted error, got %v", err)
+	}
+	if !errors.Is(err, cause) {
+		t.Errorf("errors.Is lost the cause: %v", err)
 	}
 }
 

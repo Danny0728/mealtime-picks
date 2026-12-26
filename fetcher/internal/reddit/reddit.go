@@ -4,6 +4,7 @@ package reddit
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -26,6 +27,8 @@ func New(id, secret, userAgent string) *Client {
 	// Stay well under Reddit's OAuth rate limit.
 	h := httpx.New(1100 * time.Millisecond)
 	h.Headers["User-Agent"] = userAgent
+	// The secret also travels base64-encoded in the Basic auth header.
+	h.Secrets = []string{secret, base64.StdEncoding.EncodeToString([]byte(id + ":" + secret))}
 	return &Client{http: h, id: id, secret: secret, ua: userAgent}
 }
 
@@ -51,6 +54,7 @@ func (c *Client) auth(ctx context.Context) error {
 		return err
 	}
 	c.token = r.AccessToken
+	c.http.Secrets = append(c.http.Secrets, c.token)
 	c.tokenExp = time.Now().Add(time.Duration(r.ExpiresIn-60) * time.Second)
 	return nil
 }

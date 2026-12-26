@@ -25,7 +25,9 @@ func New(token, userID, version string) *Client {
 	if version == "" {
 		version = "v21.0"
 	}
-	return &Client{http: httpx.New(500 * time.Millisecond), token: token, userID: userID, version: version}
+	h := httpx.New(500 * time.Millisecond)
+	h.Secrets = []string{token}
+	return &Client{http: h, token: token, userID: userID, version: version}
 }
 
 func (c *Client) base() string { return "https://graph.facebook.com/" + c.version }
