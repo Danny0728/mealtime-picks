@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { pick, AGE_TIERS, SAFE_CHANNELS, UNSAFE_IDS, LEVELS } from './picker.js'
+import { pick, certAge, AGE_TIERS, SAFE_CHANNELS, UNSAFE_IDS, LEVELS } from './picker.js'
 
 const { items } = JSON.parse(readFileSync(new URL('../../public/catalog.json', import.meta.url), 'utf8'))
 
@@ -20,9 +20,26 @@ for (const name of ['Afsos', 'True Detective', 'Mr. Robot', 'Law & Order: Specia
   })
 }
 
-const afsos = items.filter((it) => it.name === 'Afsos')
-test('Afsos is not in Sweet or Tangy', { skip: afsos.length === 0 && 'not in this catalogue' }, () => {
-  for (const it of afsos) assert.deepEqual([eligible(it, 'sweet'), eligible(it, 'tangy')], [false, false])
+for (const name of ['Afsos', "The Handmaid's Tale", 'The Walking Dead', 'Shameless', 'Sex and the City']) {
+  const found = items.filter((it) => it.name === name)
+  test(`${name} is not in Sweet or Tangy, nor anywhere with Family-safe only`, { skip: found.length === 0 && 'not in this catalogue' }, () => {
+    for (const it of found) {
+      assert.deepEqual([eligible(it, 'sweet'), eligible(it, 'tangy')], [false, false])
+      assert.deepEqual(LEVELS.filter((l) => eligible(it, l.id, true)).map((l) => l.id), [])
+    }
+  })
+}
+
+// ADR 0001, Amendment C: TMDB's Indian "U" on TV proves nothing on its own.
+test('a show without a kids genre or a US rating is in Sweet only when reviewed as any-age', () => {
+  const unproven = items.filter((it) => it.kind === 'tv' && certAge(it.certUS) === null && !it.genres?.some((g) => g === 'Family' || g === 'Kids'))
+  assert.ok(unproven.length > 0)
+  assert.deepEqual(unproven.filter((it) => AGE_TIERS[it.id] !== 'all' && eligible(it, 'sweet')).map((it) => it.name), [])
+})
+
+test('the fetcher\'s `safe` and the picker\'s Sweet rule agree on every title', () => {
+  // `safe: true` leaves the decision to the picker's own rule.
+  assert.deepEqual(items.filter((it) => it.safe !== eligible({ ...it, safe: true }, 'sweet')).map((it) => it.name), [])
 })
 
 test('every title is reachable at Spicy', () => {
