@@ -4,7 +4,8 @@
 //	  -feedback ../data/feedback.json -out ../web/public/catalog.json
 //
 // Credentials come from environment variables; each missing one skips its
-// source. With -offline it only rebuilds the catalog from saved state.
+// source. With -offline it only rebuilds the catalog from saved state, and keeps
+// the existing catalog's generatedAt and stats.
 package main
 
 import (
@@ -69,6 +70,9 @@ func main() {
 		// Never replace a working catalog with an empty one (e.g. missing keys).
 		lg.Printf("catalog would be empty; keeping the existing %s", *outPath)
 		return
+	}
+	if err := pipeline.KeepDataAge(&cat, *outPath, *offline); err != nil {
+		lg.Fatal(err)
 	}
 	if err := pipeline.WriteJSON(*outPath, cat); err != nil {
 		lg.Fatalf("write catalog: %v", err)

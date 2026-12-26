@@ -2,6 +2,8 @@ package pipeline
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -321,6 +323,28 @@ func trimOverview(s string, max int) string {
 		return head[:i] + "…"
 	}
 	return head
+}
+
+// KeepDataAge carries generatedAt and stats over from the catalogue at path
+// into an offline rebuild, which fetched nothing new. A normal run, or one
+// with no catalogue there yet, keeps its own.
+func KeepDataAge(cat *Catalog, path string, offline bool) error {
+	if !offline {
+		return nil
+	}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var old Catalog
+	if err := json.Unmarshal(b, &old); err != nil {
+		return fmt.Errorf("existing catalogue %s: %w", path, err)
+	}
+	cat.GeneratedAt, cat.Stats = old.GeneratedAt, old.Stats
+	return nil
 }
 
 func WriteJSON(path string, v any) error {
