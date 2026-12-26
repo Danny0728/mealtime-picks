@@ -61,7 +61,7 @@ function strictestAge(item) {
 // Ages of the reviewed tiers. A title nobody has reviewed counts as 18.
 const TIER_AGES = { all: 0, 13: 13, 16: 16, 18: 18 }
 
-// The age that counts (ADR 0001, Amendment C). The same rule as effectiveAge in
+// The age that counts (ADR 0001, Amendments C and E). The same rule as effectiveAge in
 // fetcher/internal/pipeline/catalog.go; change both together.
 function effectiveAge(item) {
   const age = strictestAge(item)
@@ -72,8 +72,8 @@ function effectiveAge(item) {
   // risky show it never counts.
   const unproven = item.kind === 'tv' && age <= 7 && !hasGenre(item, KID_GENRES) && (!ratedUS || hasGenre(item, RISKY_GENRES))
   if (age === null || unproven) return tier ?? 18
-  // A tier can raise an Indian certificate, never lower it.
-  return ratedUS ? age : Math.max(age, tier ?? 0)
+  // A tier can raise a certificate, Indian or US, never lower it.
+  return Math.max(age, tier ?? 0)
 }
 
 // Spicy only, whatever the age says.
@@ -81,7 +81,7 @@ const notForKids = (item) => UNSAFE_IDS.has(item.id) || (item.aspects?.notkids ?
 // YouTube has no certificates or tiers: only the curated channels are for kids.
 const ageFor = (item) => (item.kind !== 'youtube' ? effectiveAge(item) : SAFE_CHANNELS.has(item.channel) ? 0 : 18)
 
-// The Sweet rule (ADR 0001, Amendments A and C), also what "Family-safe only"
+// The Sweet rule (ADR 0001, Amendments A, C and E), also what "Family-safe only"
 // applies. The same rule as familySafe in
 // fetcher/internal/pipeline/catalog.go; change both together. It is applied
 // again here because a phone can hold an old catalogue: its `safe: false`

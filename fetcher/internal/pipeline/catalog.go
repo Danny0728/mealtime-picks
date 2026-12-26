@@ -254,7 +254,7 @@ func youtubeQuality(ts *state.TitleState, sig score.Signals) float64 {
 	return 0.55*engagement + 0.45*crowd
 }
 
-// familySafe is the Sweet rule (ADR 0001, Amendments A and C): nothing grim or
+// familySafe is the Sweet rule (ADR 0001, Amendments A, C and E): nothing grim or
 // risky, and for age 7 at most (see effectiveAge). The picker applies
 // the same rule (isSafe in web/src/lib/picker.js); change both together.
 func familySafe(t model.Title, sig score.Signals, unsafeIDs map[string]bool, tiers map[string]config.AgeTier) bool {
@@ -273,7 +273,7 @@ func familySafe(t model.Title, sig score.Signals, unsafeIDs map[string]bool, tie
 // Ages of the reviewed tiers. A title nobody has reviewed counts as 18.
 var tierAges = map[string]int{"all": 0, "13": 13, "16": 16, "18": 18}
 
-// effectiveAge is the age that counts (ADR 0001, Amendment C). The picker
+// effectiveAge is the age that counts (ADR 0001, Amendments C and E). The picker
 // applies the same rule (effectiveAge in web/src/lib/picker.js); change both
 // together.
 func effectiveAge(t model.Title, tiers map[string]config.AgeTier) int {
@@ -290,10 +290,8 @@ func effectiveAge(t model.Title, tiers map[string]config.AgeTier) int {
 			return tier
 		}
 		return 18
-	case ratedUS:
-		return age
 	default:
-		// A tier can raise an Indian certificate, never lower it.
+		// A tier can raise a certificate, Indian or US, never lower it.
 		return max(age, tier)
 	}
 }

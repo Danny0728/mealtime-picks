@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { pick, certAge, AGE_TIERS, SAFE_CHANNELS, UNSAFE_IDS, LEVELS } from './picker.js'
+import { pick, certAge, AGE_TIERS, SAFE_CHANNELS, UNSAFE_IDS, LEVELS, levelOf } from './picker.js'
 
 const { items } = JSON.parse(readFileSync(new URL('../../public/catalog.json', import.meta.url), 'utf8'))
 
@@ -30,7 +30,8 @@ for (const name of ['Afsos', "The Handmaid's Tale", 'The Walking Dead', 'Shamele
   })
 }
 
-// ADR 0001, Amendment C: TMDB's Indian "U" on TV proves nothing on its own.
+// ADR 0001, Amendment C (rule 1, kept by Amendment E): TMDB's Indian "U" on TV
+// proves nothing on its own.
 test('a show without a kids genre or a US rating is in Sweet only when reviewed as any-age', () => {
   const unproven = items.filter((it) => it.kind === 'tv' && certAge(it.certUS) === null && !it.genres?.some((g) => g === 'Family' || g === 'Kids'))
   assert.ok(unproven.length > 0)
@@ -67,6 +68,19 @@ test('unrated titles stay out of each level milder than their reviewed tier', ()
   for (const [level, tiers] of [['sweet', ['all']], ['tangy', ['all', '13']], ['masaledar', ['all', '13', '16']]]) {
     assert.deepEqual(unrated.filter((it) => !tiers.includes(AGE_TIERS[it.id]) && eligible(it, level)).map((it) => it.name), [], level)
   }
+})
+
+// ADR 0001, Amendment E. The catalogue may carry no US ratings yet, so each
+// one a live fetch could add is tried on every reviewed title.
+test('no US rating makes a reviewed title milder than its tier', () => {
+  const heat = (id) => LEVELS.findIndex((l) => l.id === id)
+  const tierLevel = { all: 'sweet', 13: 'tangy', 16: 'masaledar', 18: 'spicy' }
+  const reviewed = items.filter((it) => AGE_TIERS[it.id])
+  assert.ok(reviewed.length > 0)
+  // `safe: true` leaves the decision to the picker's own rule.
+  const milder = reviewed.filter((it) => ['G', 'PG', 'PG-13', 'TV-Y', 'TV-PG', 'TV-14', 'R', 'TV-MA'].some(
+    (certUS) => heat(levelOf({ ...it, certUS, safe: true })) < heat(tierLevel[AGE_TIERS[it.id]])))
+  assert.equal(milder.length, 0, `${milder.length} titles, such as ${milder.slice(0, 5).map((it) => it.name).join(', ')}`)
 })
 
 test('the picker and fetcher/age_tiers.json agree on every tier', () => {

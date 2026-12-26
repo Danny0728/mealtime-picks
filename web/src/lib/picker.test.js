@@ -85,7 +85,7 @@ test('four spice levels, mildest first', () => {
   )
 })
 
-// ADR 0001 with Amendments A, B and C: the mildest level each title shows at.
+// ADR 0001 with Amendments A, B, C and E: the mildest level each title shows at.
 // Every item says `safe: true`, as an old cached catalogue would, so a
 // rejection here is the picker's own. The Sweet cases match the fetcher's
 // TestFamilySafe.
@@ -124,7 +124,9 @@ for (const [name, o, level] of [
   ['U tv for kids, tier 13', tv({ id: tiered('13'), cert: 'U', genres: ['Kids'] }), 'tangy'],
   ['U tv crime, TV-PG in the US, tier 16', tv({ id: tiered('16'), cert: 'U', certUS: 'TV-PG', genres: ['Crime'] }), 'masaledar'],
   ['U film, tier 13', { id: tiered('13'), cert: 'U' }, 'tangy'],
-  ['U film, PG in the US, tier 18', { id: tiered('18'), cert: 'U', certUS: 'PG' }, 'sweet'],
+  ['U film, PG in the US, tier 18', { id: tiered('18'), cert: 'U', certUS: 'PG' }, 'spicy'],
+  ['U film, R in the US, tier 13', { id: tiered('13'), cert: 'U', certUS: 'R' }, 'spicy'],
+  ['U film, PG-13 in the US, tier all', { id: tiered('all'), cert: 'U', certUS: 'PG-13' }, 'tangy'],
   ['U/A 16+ film, tier all', { id: tiered('all'), cert: 'U/A 16+' }, 'masaledar'],
   ['U film crime', { cert: 'U', genres: ['Crime'] }, 'tangy'],
   ['U film crime for families', { cert: 'U', genres: ['Crime', 'Family'] }, 'sweet'],

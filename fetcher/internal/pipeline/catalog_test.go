@@ -101,7 +101,7 @@ func TestEffectiveAgeFromTier(t *testing.T) {
 	}
 }
 
-// ADR 0001, Amendment C: which of the certificates and the tier count. The
+// ADR 0001, Amendments C and E: which of the certificates and the tier count. The
 // same cases, as levels, are in web/src/lib/picker.test.js.
 func TestEffectiveAge(t *testing.T) {
 	tests := []struct {
@@ -119,10 +119,12 @@ func TestEffectiveAge(t *testing.T) {
 		{"U tv for kids, tier 13", "tv", "U", "", "Kids", "13", 13},
 		{"U tv crime, unlisted", "tv", "U", "", "Crime", "", 18},
 		{"U tv crime, TV-PG in the US, tier 16", "tv", "U", "TV-PG", "Crime", "16", 16},
-		{"U tv crime, TV-14 in the US, tier 18", "tv", "U", "TV-14", "Crime", "18", 13},
+		{"U tv crime, TV-14 in the US, tier 18", "tv", "U", "TV-14", "Crime", "18", 18},
 		{"U film, unlisted", "movie", "U", "", "Comedy", "", 0},
 		{"U film, tier 13", "movie", "U", "", "Comedy", "13", 13},
-		{"U film, PG in the US, tier 18", "movie", "U", "PG", "Comedy", "18", 7},
+		{"U film, PG in the US, tier 18", "movie", "U", "PG", "Comedy", "18", 18},
+		{"U film, R in the US, tier 13", "movie", "U", "R", "Comedy", "13", 18},
+		{"U film, PG-13 in the US, tier all", "movie", "U", "PG-13", "Comedy", "all", 13},
 		{"U/A 16+ film, tier all", "movie", "U/A 16+", "", "Comedy", "all", 16},
 		{"A film, tier all", "movie", "A", "", "Comedy", "all", 18},
 		{"unknown cert, tier 13", "movie", "NR", "", "Comedy", "13", 13},
