@@ -36,7 +36,7 @@ func addPeers(st *state.State, lang string, votes ...int) {
 
 func catalogByID(st *state.State) map[string]Item {
 	byID := map[string]Item{}
-	for _, it := range BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil).Items {
+	for _, it := range BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil, nil).Items {
 		byID[it.ID] = it
 	}
 	return byID

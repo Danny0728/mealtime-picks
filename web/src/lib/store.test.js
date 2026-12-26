@@ -32,6 +32,21 @@ test('a single saved mood becomes a list of moods', () => {
   assert.deepEqual(normalize({ lastAsk: { moods: ['funny', 'docu'] } }).lastAsk.moods, ['funny', 'docu'])
 })
 
+test('"Family-safe only" is off for a new household', () => {
+  assert.equal(normalize({}).settings.familySafe, false)
+})
+
+test('"Family-safe only" is switched off for a household that never touched it', () => {
+  assert.equal(normalize({ settings: { familySafe: true, onboarded: true } }).settings.familySafe, false)
+})
+
+test('"Family-safe only" stays as the household chose it', () => {
+  assert.equal(normalize({ settings: { familySafe: true, familySafeSet: true } }).settings.familySafe, true)
+  assert.equal(normalize({ settings: { familySafe: false, familySafeSet: true } }).settings.familySafe, false)
+  // The default used to be on, so a saved "off" was a choice.
+  assert.equal(normalize({ settings: { familySafe: false } }).settings.familySafe, false)
+})
+
 test('seen ratings survive a round trip', () => {
   const s = normalize({ seen: ['a'], seenRatings: { a: 'liked' } })
   assert.deepEqual(s.seenRatings, { a: 'liked' })

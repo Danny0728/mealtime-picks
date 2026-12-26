@@ -89,3 +89,12 @@ test('pruneStore drops old tombs and caps history', () => {
   assert.equal(s.history.length, 1000)
   assert.equal(s.history.at(-1).at, 1199)
 })
+
+test('an untouched "Family-safe only" from an older save does not come back through sync', () => {
+  const old = { settings: { familySafe: true }, stamps: { settings: 5 } }
+  const mine = { settings: { familySafe: false }, stamps: {} }
+  assert.equal(mergeStores(mine, old).settings.familySafe, false)
+  assert.equal(mergeStores(old, mine).settings.familySafe, false)
+  const chosen = { settings: { familySafe: true, familySafeSet: true }, stamps: { settings: 9 } }
+  assert.equal(mergeStores(mine, chosen).settings.familySafe, true)
+})

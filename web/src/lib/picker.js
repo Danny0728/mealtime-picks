@@ -2,6 +2,8 @@
 // household can watch right now, score it with the weights the family's
 // feedback has tuned, and choose 3 picks that differ from each other.
 
+import ageTiers from './age_tiers.json' with { type: 'json' }
+
 export const TIMES = [
   { id: '20', label: '20 min', lo: 12, hi: 25, target: 20 },
   { id: '30', label: '30 min', lo: 20, hi: 36, target: 30 },
@@ -46,8 +48,10 @@ export function certAge(cert) {
 }
 
 // Copies of `unsafeIds` and the familySafe curated channels in
-// fetcher/config.json, which the catalogue doesn't carry. catalog.test.js
+// fetcher/config.json, and of the tiers in fetcher/age_tiers.json
+// (age_tiers.json here), which the catalogue doesn't carry. catalog.test.js
 // fails when they drift apart.
+export const AGE_TIERS = ageTiers // id -> 'all' | '13' | '18'
 export const UNSAFE_IDS = new Set(['tmdb:tv:39340']) // 2 Broke Girls, "U" on TMDB
 export const SAFE_CHANNELS = new Set(['Dude Perfect'])
 
@@ -62,35 +66,41 @@ function strictestAge(item) {
   return ages.length ? Math.max(...ages) : null
 }
 
-// Family-safe means proven safe, not merely "not proven unsafe" (ADR 0001).
-// The same rule as familySafe in fetcher/internal/pipeline/catalog.go; change
-// both together. It is applied again here because a phone can hold an old
-// catalogue: its `safe: false` counts, its `safe: true` isn't enough.
-function isSafe(item) {
-  if (!item.safe || UNSAFE_IDS.has(item.id)) return false
-  if ((item.aspects?.notkids ?? 0) >= 0.1 || (item.aspects?.dark ?? 0) >= 0.2) return false
-  if (item.kind === 'youtube') return SAFE_CHANNELS.has(item.channel)
-  const risky = hasGenre(item, RISKY_GENRES)
-  const kid = hasGenre(item, KID_GENRES)
+// Ages of the reviewed tiers. A title nobody has reviewed counts as 18.
+const TIER_AGES = { all: 0, 13: 13, 18: 18 }
+
+// The certificate's age, or without a usable one the reviewed tier's.
+function effectiveAge(item) {
   const age = strictestAge(item)
-  if (age === null) return kid && !risky
-  if (age >= 16) return false
-  // TMDB's Indian "U" on TV is unreliable: True Detective has one.
-  if (item.kind === 'tv' && age <= 7 && risky && !kid) return false
-  return true
+  // TMDB's Indian "U" on TV is unreliable (True Detective has one), so on a
+  // risky show it doesn't count as a certificate.
+  const unbelievable = item.kind === 'tv' && age <= 7 && hasGenre(item, RISKY_GENRES) && !hasGenre(item, KID_GENRES)
+  if (age !== null && !unbelievable) return age
+  return TIER_AGES[AGE_TIERS[item.id]] ?? 18
+}
+
+// Blocked for anyone under 18, whatever the age says.
+const notForKids = (item) => UNSAFE_IDS.has(item.id) || (item.aspects?.notkids ?? 0) >= 0.1
+// YouTube has no certificates or tiers: only the curated channels are for kids.
+const ageFor = (item) => (item.kind !== 'youtube' ? effectiveAge(item) : SAFE_CHANNELS.has(item.channel) ? 0 : 18)
+
+// The Whole-gang rule (ADR 0001, Amendment A), also what "Family-safe only"
+// applies. The same rule as familySafe in
+// fetcher/internal/pipeline/catalog.go; change both together. It is applied
+// again here because a phone can hold an old catalogue: its `safe: false`
+// counts, its `safe: true` isn't enough.
+function isSafe(item) {
+  if (!item.safe || notForKids(item) || (item.aspects?.dark ?? 0) >= 0.1) return false
+  if (hasGenre(item, RISKY_GENRES) && !hasGenre(item, KID_GENRES)) return false
+  return ageFor(item) <= 7
 }
 
 function suitsAudience(item, settings, who) {
   const id = whoId(who)
-  // Setup's "Family-safe only" is a hard limit, whoever is watching.
-  if (id === '18') return !settings.familySafe || isSafe(item)
-  if (!isSafe(item)) return false
-  if (id === '13') return true
-  // Whole gang: safe, and nothing grim or for older kids either.
-  if ((item.aspects?.dark ?? 0) >= 0.1) return false
-  if (hasGenre(item, RISKY_GENRES) && !hasGenre(item, KID_GENRES)) return false
-  const age = strictestAge(item)
-  return age === null || age <= 7
+  // Setup's "Family-safe only" is a parent lock, whoever is watching.
+  if (settings.familySafe || id === 'all') return isSafe(item)
+  if (id === '13') return !notForKids(item) && ageFor(item) <= 13
+  return true
 }
 
 export const DEFAULT_WEIGHTS = { q: 0.3, r: 0.25, p: 0.2, g: 0.15, f: 0.1 }

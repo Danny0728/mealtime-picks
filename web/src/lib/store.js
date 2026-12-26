@@ -34,7 +34,7 @@ export const SEEN_RATINGS = [
 export function emptyStore() {
   return {
     version: 1,
-    settings: { platforms: ['netflix', 'prime', 'youtube'], languages: ['hi', 'en', 'mr'], familySafe: true, onboarded: false, theme: 'system', otherLanguages: true },
+    settings: { platforms: ['netflix', 'prime', 'youtube'], languages: ['hi', 'en', 'mr'], familySafe: false, onboarded: false, theme: 'system', otherLanguages: true },
     history: [],
     seen: [],
     seenRatings: {}, // id -> 'liked' | 'ok' | 'disliked' for titles watched outside the app
@@ -72,12 +72,18 @@ export function save(store) {
   }
 }
 
+// "Family-safe only" used to be on by default. A saved "on" that nobody chose
+// is switched off; Setup sets familySafeSet when the household uses the toggle.
+export function migrateSettings(settings) {
+  return settings.familySafe && !settings.familySafeSet ? { ...settings, familySafe: false } : settings
+}
+
 export function normalize(s) {
   const base = emptyStore()
   return {
     ...base,
     ...s,
-    settings: { ...base.settings, ...(s?.settings ?? {}) },
+    settings: migrateSettings({ ...base.settings, ...(s?.settings ?? {}) }),
     history: Array.isArray(s?.history) ? s.history : [],
     seen: Array.isArray(s?.seen) ? s.seen : [],
     seenRatings: s?.seenRatings && typeof s.seenRatings === 'object' && !Array.isArray(s.seenRatings) ? s.seenRatings : {},

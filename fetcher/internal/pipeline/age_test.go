@@ -25,7 +25,7 @@ func TestKeepDataAge(t *testing.T) {
 
 	now := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
 	run := Stats{Threads: 1}
-	fresh := BuildCatalog(state.New(), run, "IN", now, 8, 90, nil)
+	fresh := BuildCatalog(state.New(), run, "IN", now, 8, 90, nil, nil)
 
 	for _, tc := range []struct {
 		name      string

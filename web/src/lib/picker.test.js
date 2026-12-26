@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pick, fit, timeById, updateWeights, certAge, DEFAULT_WEIGHTS } from './picker.js'
+import { pick, fit, timeById, updateWeights, certAge, DEFAULT_WEIGHTS, AGE_TIERS } from './picker.js'
 
 const item = (id, o) => ({
   id, kind: 'movie', name: id, lang: 'hi', providers: ['netflix'], safe: true,
@@ -72,30 +72,33 @@ test('age rating chips: U, 13+, 18+', () => {
     item('ua13', { cert: 'UA 13+' }),
     item('ua16', { cert: 'UA 16+', safe: false }),
     item('a', { cert: 'A', safe: false }),
-    item('unrated-family', { cert: undefined, genres: ['Family'] }),
-    item('unrated-drama', { cert: undefined, genres: ['Drama'] }),
-    item('unrated-dark', { cert: undefined, safe: false, genres: ['Crime'] }),
+    item('unrated-family', { cert: undefined, safe: false, genres: ['Family'] }),
+    item('unrated-drama', { cert: undefined, safe: false, genres: ['Drama'] }),
   ] }
   // Each title on its own: can it be picked at this rating?
-  const allowedIds = (who) => cat.items
-    .filter((it) => pick({ items: [it] }, store(), { time: 'any', moods: [], who }, seq(0.9)).picks.length > 0)
-    .map((it) => it.id)
-  assert.deepEqual(allowedIds('all'), ['u', 'unrated-family'])
-  assert.deepEqual(allowedIds('13'), ['u', 'ua13', 'unrated-family'])
+  const allowedIds = (who, familySafe = false) => {
+    const s = store()
+    s.settings.familySafe = familySafe
+    return cat.items
+      .filter((it) => pick({ items: [it] }, s, { time: 'any', moods: [], who }, seq(0.9)).picks.length > 0)
+      .map((it) => it.id)
+  }
+  assert.deepEqual(allowedIds('all'), ['u'])
+  assert.deepEqual(allowedIds('13'), ['u', 'ua13'])
+  // Nothing is dropped: an unreviewed unrated title is there once the kids sleep.
   assert.deepEqual(allowedIds('18'), cat.items.map((it) => it.id))
-  // "Family-safe only" in Setup still wins over 18+.
-  const strict = store()
-  strict.settings.familySafe = true
-  assert.deepEqual(cat.items.filter((it) => pick({ items: [it] }, strict, { time: 'any', moods: [], who: '18' }, seq(0.9)).picks.length).map((it) => it.id), ['u', 'ua13', 'unrated-family'])
+  // "Family-safe only" in Setup is the Whole-gang rule, whoever is watching.
+  for (const who of ['all', '13', '18']) assert.deepEqual(allowedIds(who, true), ['u'])
 })
 
-// ADR 0001. Every item says `safe: true`, as an old cached catalogue would,
-// so a rejection here is the picker's own. Same cases as the fetcher's
-// TestFamilySafe. `safe` covers Teens and Kids asleep + "Family-safe only".
+// ADR 0001 with Amendment A. Every item says `safe: true`, as an old cached
+// catalogue would, so a rejection here is the picker's own. The Whole-gang
+// column has the same cases as the fetcher's TestFamilySafe.
 const tv = (o) => ({ kind: 'tv', epMin: 30, ...o })
 const yt = (o) => ({ kind: 'youtube', providers: ['youtube'], genres: undefined, ...o })
-for (const [name, o, gang, safe] of [
-  ['Afsos-like: tv, no cert, a bit dark', tv({ genres: ['Drama', 'Comedy'], aspects: { dark: 0.13 } }), false, false],
+const tiered = (tier) => Object.keys(AGE_TIERS).find((id) => AGE_TIERS[id] === tier)
+for (const [name, o, gang, teens] of [
+  ['Afsos-like: tv, no cert, unlisted, a bit dark', tv({ genres: ['Drama', 'Comedy'], aspects: { dark: 0.13 } }), false, false],
   ['U/A 16+', { cert: 'U/A 16+' }, false, false],
   ['A', { cert: 'A' }, false, false],
   ['UA with a trailing space', { cert: 'UA ' }, false, true],
@@ -107,33 +110,47 @@ for (const [name, o, gang, safe] of [
   ['U tv comedy', tv({ cert: 'U' }), true, true],
   ['U film crime', { cert: 'U', genres: ['Crime'] }, false, true],
   ['U film crime for families', { cert: 'U', genres: ['Crime', 'Family'] }, true, true],
-  ['no cert, family', { genres: ['Family'] }, true, true],
-  ['no cert, family but thriller', { genres: ['Family', 'Thriller'] }, false, false],
-  ['no cert, animation only', { genres: ['Animation'] }, false, false],
-  ['no cert, no genres', { genres: undefined }, false, false],
+  ['unrated and unlisted, even a family film', { genres: ['Family'] }, false, false],
+  ['unrated and unlisted, no genres', { genres: undefined }, false, false],
+  ['unrated, tier all', tv({ id: tiered('all') }), true, true],
+  ['unknown cert, tier all', { id: tiered('all'), cert: 'NR' }, true, true],
+  ['unrated, tier 13', { id: tiered('13') }, false, true],
+  ['unrated, tier 18', { id: tiered('18') }, false, false],
+  ['a cert wins over the tier', { id: tiered('all'), cert: 'A' }, false, false],
+  ['tier all but risky', { id: tiered('all'), genres: ['Thriller'] }, false, true],
+  ['tier all but a bit dark', { id: tiered('all'), aspects: { dark: 0.13 } }, false, true],
   ['U in India, TV-14 in the US', tv({ cert: 'U', certUS: 'TV-14' }), false, true],
   ['U in India, TV-MA in the US', tv({ cert: 'U', certUS: 'TV-MA' }), false, false],
   ['only a US rating', { certUS: 'PG' }, true, true],
   ['U but a bit dark', { cert: 'U', aspects: { dark: 0.1 } }, false, true],
-  ['U but dark', { cert: 'U', aspects: { dark: 0.2 } }, false, false],
   ['U but not for kids', { cert: 'U', aspects: { notkids: 0.1 } }, false, false],
   ['blocked id', tv({ id: 'tmdb:tv:39340', cert: 'U' }), false, false],
   ['youtube, family talk but not curated', yt({ channel: 'Giant Pictures', aspects: { family: 0.3 } }), false, false],
   ['youtube, curated', yt({ channel: 'Dude Perfect' }), true, true],
-  ['the catalogue says unsafe', { cert: 'U', safe: false }, false, false],
 ]) {
-  test(`family-safe: ${name}`, () => {
+  test(`who can watch: ${name}`, () => {
     const can = (who, familySafe) => {
       const s = store()
       s.settings.familySafe = familySafe
       return pick({ items: [item('x', o)] }, s, { time: 'any', moods: [], who }, seq(0.9)).picks.length > 0
     }
     assert.deepEqual(
-      { gang: can('all', false), gangStrict: can('all', true), teens: can('13', false), asleep: can('18', false), asleepStrict: can('18', true) },
-      { gang, gangStrict: gang, teens: safe, asleep: true, asleepStrict: safe },
+      { gang: can('all', false), teens: can('13', false), asleep: can('18', false), locked: [can('all', true), can('13', true), can('18', true)] },
+      { gang, teens, asleep: true, locked: [gang, gang, gang] },
     )
   })
 }
+
+test('the catalogue saying unsafe keeps a title out of Whole gang and the lock', () => {
+  const can = (who, familySafe) => {
+    const s = store()
+    s.settings.familySafe = familySafe
+    return pick({ items: [item('x', { cert: 'U', safe: false })] }, s, { time: 'any', moods: [], who }, seq(0.9)).picks.length > 0
+  }
+  assert.equal(can('all', false), false)
+  assert.equal(can('18', true), false)
+  assert.equal(can('13', false), true)
+})
 
 test('a disallowed series is not offered as "continue"', () => {
   const history = [{ id: 'show', status: 'picked', feedback: 'liked', at: Date.now(), ep: { from: 1, to: 2 } }]

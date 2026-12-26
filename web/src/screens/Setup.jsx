@@ -200,7 +200,7 @@ export default function Setup({ store, update, go, catalog, account }) {
           type="checkbox"
           className="size-[22px] shrink-0"
           checked={s.familySafe}
-          onChange={() => update((st) => ((st.settings.familySafe = !st.settings.familySafe), st))}
+          onChange={() => update((st) => ((st.settings.familySafe = !st.settings.familySafe), (st.settings.familySafeSet = true), st))}
         />
       </label>
 

@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"mealtime/fetcher/internal/config"
 	"mealtime/fetcher/internal/model"
 	"mealtime/fetcher/internal/score"
 	"mealtime/fetcher/internal/similar"
@@ -80,8 +81,8 @@ var riskyGenres = map[string]bool{"Crime": true, "Thriller": true, "Horror": tru
 var kidGenres = map[string]bool{"Family": true, "Kids": true}
 
 // BuildCatalog scores every title and writes the app's catalog.
-// Titles in unsafeIDs are never marked family-safe.
-func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, ytMin, ytMax int, unsafeIDs []string) Catalog {
+// Titles in unsafeIDs are never marked family-safe; ageTiers ages the unrated.
+func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, ytMin, ytMax int, unsafeIDs []string, ageTiers map[string]config.AgeTier) Catalog {
 	unsafe := map[string]bool{}
 	for _, id := range unsafeIDs {
 		unsafe[id] = true
@@ -227,7 +228,7 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 				it.Moods[m] = math.Max(it.Moods[m], 0.8)
 			}
 		}
-		it.Safe = familySafe(t, k.sig, unsafe)
+		it.Safe = familySafe(t, k.sig, unsafe, ageTiers)
 		for _, n := range neigh[t.ID] {
 			it.Similar = append(it.Similar, n.ID)
 		}
@@ -248,29 +249,34 @@ func youtubeQuality(ts *state.TitleState, sig score.Signals) float64 {
 	return 0.55*engagement + 0.45*crowd
 }
 
-// familySafe means proven safe, not merely "not proven unsafe" (ADR 0001).
-// The picker applies the same rule (isSafe in web/src/lib/picker.js); change
-// both together.
-func familySafe(t model.Title, sig score.Signals, unsafeIDs map[string]bool) bool {
-	if t.Adult || unsafeIDs[t.ID] || sig.Aspects["notkids"] >= 0.1 || sig.Aspects["dark"] >= 0.2 {
+// familySafe is the Whole-gang rule (ADR 0001, Amendment A): nothing grim or
+// risky, and for age 7 at most, or reviewed as tier "all". The picker applies
+// the same rule (isSafe in web/src/lib/picker.js); change both together.
+func familySafe(t model.Title, sig score.Signals, unsafeIDs map[string]bool, tiers map[string]config.AgeTier) bool {
+	if t.Adult || unsafeIDs[t.ID] || sig.Aspects["notkids"] >= 0.1 || sig.Aspects["dark"] >= 0.1 {
 		return false
 	}
 	if t.Kind == "youtube" {
 		return t.ChannelSafe
 	}
-	risky, kid := hasGenre(t, riskyGenres), hasGenre(t, kidGenres)
-	age, known := strictestAge(t)
-	if !known {
-		return kid && !risky
-	}
-	if age >= 16 {
+	if hasGenre(t, riskyGenres) && !hasGenre(t, kidGenres) {
 		return false
 	}
-	// TMDB's Indian "U" on TV is unreliable: True Detective has one.
-	if t.Kind == "tv" && age <= 7 && risky && !kid {
-		return false
+	return effectiveAge(t, tiers) <= 7
+}
+
+// Ages of the reviewed tiers. A title nobody has reviewed counts as 18.
+var tierAges = map[string]int{"all": 0, "13": 13, "18": 18}
+
+// effectiveAge is the certificate's age, or without a usable one the tier's.
+func effectiveAge(t model.Title, tiers map[string]config.AgeTier) int {
+	if age, ok := strictestAge(t); ok {
+		return age
 	}
-	return true
+	if age, ok := tierAges[tiers[t.ID].Tier]; ok {
+		return age
+	}
+	return 18
 }
 
 // strictestAge is the higher of the Indian and US ages; false when neither is known.

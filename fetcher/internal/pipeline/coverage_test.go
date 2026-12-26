@@ -61,7 +61,7 @@ func TestLowerVoteMinimumForRegionalLanguages(t *testing.T) {
 		st.Upsert(m)
 	}
 	var got []string
-	for _, it := range BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil).Items {
+	for _, it := range BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil, nil).Items {
 		got = append(got, it.Lang)
 	}
 	slices.Sort(got)

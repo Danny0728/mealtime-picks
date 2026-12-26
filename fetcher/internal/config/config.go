@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 type Budgets struct {
@@ -55,6 +56,15 @@ type Config struct {
 	Instagram        Instagram `json:"instagram"`
 	// Titles that are never family-safe, whatever their certificate says.
 	UnsafeIDs []string `json:"unsafeIds"`
+	// Reviewed ages for titles without a certificate, by title id. Kept in
+	// age_tiers.json beside the config file.
+	AgeTiers map[string]AgeTier `json:"-"`
+}
+
+// AgeTier is "all" (any age), "13" or "18", with the reason it was chosen.
+type AgeTier struct {
+	Tier   string `json:"tier"`
+	Reason string `json:"reason"`
 }
 
 // Secrets come from environment variables (GitHub Actions secrets).
@@ -80,6 +90,13 @@ func Load(path string) (Config, error) {
 	}
 	if c.Region == "" {
 		c.Region = "IN"
+	}
+	tiers := filepath.Join(filepath.Dir(path), "age_tiers.json")
+	if b, err = os.ReadFile(tiers); err != nil {
+		return c, fmt.Errorf("read age tiers: %w", err)
+	}
+	if err := json.Unmarshal(b, &c.AgeTiers); err != nil {
+		return c, fmt.Errorf("parse age tiers: %w", err)
 	}
 	return c, nil
 }
