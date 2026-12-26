@@ -80,6 +80,17 @@ func TestApostropheAndListItems(t *testing.T) {
 	}
 }
 
+func TestOrdinaryWordTitleNeedsACue(t *testing.T) {
+	g := NewGazetteer()
+	g.Add(model.Title{ID: "tmdb:tv:8", Kind: "tv", Name: "Finally", Year: 2020, Lang: "hi", VoteCount: 5})
+	if r := g.Scan("I finally watched it", Context{}); ids(r)["tmdb:tv:8"] {
+		t.Fatalf("'finally' as a plain word must not count: %+v", r)
+	}
+	if r := g.Scan("You should watch **Finally**, it's lovely", Context{}); !ids(r)["tmdb:tv:8"] {
+		t.Fatalf("bold Finally should match: %+v", r)
+	}
+}
+
 func TestUnknownIgnoresSentences(t *testing.T) {
 	g := gaz()
 	r := g.Scan("I would recommend something light honestly", Context{})

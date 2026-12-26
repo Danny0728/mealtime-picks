@@ -43,7 +43,7 @@ func init() {
 	for _, w := range strings.Fields(`up her it us dark home love life you me them she he him us we they
 	now then here there time day night man woman boy girl friends family bad good best great
 	split taken drive heat fury nope ray run go stay lucy her joker crash cars coco soul inside
-	eternal dear dil ishq pyaar safar fan`) {
+	eternal dear dil ishq pyaar safar fan telugu class glory meet candy bonus finally master cat`) {
 		commonWords[w] = true
 	}
 }
