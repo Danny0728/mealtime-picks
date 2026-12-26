@@ -29,14 +29,13 @@ func TestShippedCatalogueHidesNoListedTitle(t *testing.T) {
 	for _, id := range cfg.NotHiddenIDs {
 		listed[id] = true
 	}
-	gullak := false
+	// Gullak is a real hidden gem: listing it would take the label away.
+	if listed["tmdb:tv:90966"] {
+		t.Error("Gullak (tmdb:tv:90966) must not be in notHiddenIds")
+	}
 	for _, it := range cat.Items {
 		if it.Hidden && listed[it.ID] {
 			t.Errorf("%s (%s) is in notHiddenIds but hidden", it.ID, it.Name)
 		}
-		gullak = gullak || it.Name == "Gullak" && it.Hidden
-	}
-	if !gullak {
-		t.Error("Gullak should still be hidden")
 	}
 }
