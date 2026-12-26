@@ -56,6 +56,8 @@ type Config struct {
 	Instagram        Instagram `json:"instagram"`
 	// Titles that are never family-safe, whatever their certificate says.
 	UnsafeIDs []string `json:"unsafeIds"`
+	// Well-known titles that are never a hidden gem, whatever their votes say.
+	NotHiddenIDs []string `json:"notHiddenIds"`
 	// Reviewed ages for titles without a certificate, by title id. Kept in
 	// age_tiers.json beside the config file.
 	AgeTiers map[string]AgeTier `json:"-"`

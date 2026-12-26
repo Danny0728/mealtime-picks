@@ -81,11 +81,16 @@ var riskyGenres = map[string]bool{"Crime": true, "Thriller": true, "Horror": tru
 var kidGenres = map[string]bool{"Family": true, "Kids": true}
 
 // BuildCatalog scores every title and writes the app's catalog.
-// Titles in unsafeIDs are never marked family-safe; ageTiers are the reviewed ages.
-func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, ytMin, ytMax int, unsafeIDs []string, ageTiers map[string]config.AgeTier) Catalog {
+// Titles in unsafeIDs are never marked family-safe, titles in notHiddenIDs are
+// never marked hidden; ageTiers are the reviewed ages.
+func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, ytMin, ytMax int, unsafeIDs, notHiddenIDs []string, ageTiers map[string]config.AgeTier) Catalog {
 	unsafe := map[string]bool{}
 	for _, id := range unsafeIDs {
 		unsafe[id] = true
+	}
+	notHidden := map[string]bool{}
+	for _, id := range notHiddenIDs {
+		notHidden[id] = true
 	}
 	type scored struct {
 		ts  *state.TitleState
@@ -214,7 +219,7 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 		} else {
 			p := peers[t.Lang]
 			it.Gem = r2(gemRank(k.sig.Gem) * (1 - p.Pct(t.VoteCount)))
-			it.Hidden = p.Hidden(t.VoteCount)
+			it.Hidden = !notHidden[t.ID] && p.Hidden(t.VoteCount)
 			it.Overview, it.Cert, it.CertUS, it.Cast = trimOverview(t.Overview, 300), t.Certification, t.CertUS, t.Cast
 			if t.VoteCount >= minRatingVotes {
 				it.Rating, it.Votes = math.Round(t.VoteAverage*10)/10, t.VoteCount

@@ -177,7 +177,7 @@ func TestCatalogCarriesUSRatingAndUnsafeIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cat := BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, cfg.UnsafeIDs, cfg.AgeTiers)
+	cat := BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, cfg.UnsafeIDs, cfg.NotHiddenIDs, cfg.AgeTiers)
 	byID := map[string]Item{}
 	for _, it := range cat.Items {
 		byID[it.ID] = it

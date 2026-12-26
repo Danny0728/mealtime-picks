@@ -168,7 +168,7 @@ func TestCatalogCarriesSourcesWithoutErrorText(t *testing.T) {
 	_, st := world(t)
 	stats := sources("failed", "ok", "disabled")
 	stats.Sources["reddit"] = SourceStats{Status: "failed", Errors: 3, LastError: "http 401: private detail"}
-	b, err := json.Marshal(BuildCatalog(st, stats, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil, nil))
+	b, err := json.Marshal(BuildCatalog(st, stats, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil, nil, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

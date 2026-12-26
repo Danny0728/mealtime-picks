@@ -36,7 +36,7 @@ func addPeers(st *state.State, lang string, votes ...int) {
 
 func catalogByID(st *state.State) map[string]Item {
 	byID := map[string]Item{}
-	for _, it := range BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil, nil).Items {
+	for _, it := range BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil, nil, nil).Items {
 		byID[it.ID] = it
 	}
 	return byID
@@ -69,6 +69,29 @@ func TestHiddenIsTheLowerHalfOfTheLanguage(t *testing.T) {
 		"hi-146": true,  // 10 of 22 have fewer
 		"hi-155": false, // exactly half have fewer
 	})
+}
+
+// ADR 0002, Amendment A: TMDB votes stay low for some well-known titles.
+func TestListedTitleIsNeverHiddenAndKeepsItsGem(t *testing.T) {
+	st := state.New()
+	addPeers(st, "hi", 12, 30, 45, 75, 90, 105, 118, 130, 138, 146, 155, 180, 200, 225, 239, 290, 400, 1200)
+	addLoved(st, "Delhi Crime", "tv", "hi", 60)
+	addLoved(st, "Gullak", "tv", "hi", 52)
+
+	build := func(notHidden []string) map[string]Item {
+		byID := map[string]Item{}
+		for _, it := range BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil, notHidden, nil).Items {
+			byID[it.ID] = it
+		}
+		return byID
+	}
+	plain, listed := build(nil), build([]string{"Delhi Crime"})
+
+	checkHidden(t, plain, map[string]bool{"Delhi Crime": true, "Gullak": true})
+	checkHidden(t, listed, map[string]bool{"Delhi Crime": false, "Gullak": true})
+	if a, b := plain["Delhi Crime"].Gem, listed["Delhi Crime"].Gem; a != b || a == 0 {
+		t.Errorf("gem = %.2f unlisted and %.2f listed, want the same non-zero value", a, b)
+	}
 }
 
 func TestHiddenIsCappedAtAThousandVotes(t *testing.T) {

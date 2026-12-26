@@ -60,7 +60,7 @@ func main() {
 	if err := st.Save(*statePath); err != nil {
 		lg.Fatalf("save state: %v", err)
 	}
-	cat := pipeline.BuildCatalog(st, stats, cfg.Region, time.Now(), cfg.YouTube.MinDurationMin, cfg.YouTube.MaxDurationMin, cfg.UnsafeIDs, cfg.AgeTiers)
+	cat := pipeline.BuildCatalog(st, stats, cfg.Region, time.Now(), cfg.YouTube.MinDurationMin, cfg.YouTube.MaxDurationMin, cfg.UnsafeIDs, cfg.NotHiddenIDs, cfg.AgeTiers)
 	// Reported even when the catalog is kept, and never fatal: the workflow
 	// turns a broken signal red after state and catalog are saved.
 	if err := pipeline.Report(os.Stdout, stats, cat.Items, *offline, os.Getenv); err != nil {
