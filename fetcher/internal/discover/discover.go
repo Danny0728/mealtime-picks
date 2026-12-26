@@ -99,6 +99,29 @@ func LangName(code string) string {
 	return ""
 }
 
+// RecommendationQueries lists this run's YouTube "what to watch" searches: the
+// configured ones plus two per language. The budget only covers the first few,
+// so the order rotates by date to give every query its turn.
+func RecommendationQueries(configured, langs []string, now time.Time) []string {
+	all := append([]string{}, configured...)
+	for _, l := range langs {
+		if n := LangName(l); n != "" {
+			all = append(all, "must watch "+n+" movies", "best "+n+" web series")
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, q := range all {
+		if q != "" && !seen[q] {
+			seen[q] = true
+			out = append(out, q)
+		}
+	}
+	r := rand.New(rand.NewSource(now.Unix() / (24 * 3600)))
+	r.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+	return out
+}
+
 // Query is one search to run, with the language it targets.
 type Query struct {
 	Text      string

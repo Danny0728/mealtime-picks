@@ -65,6 +65,10 @@ type Catalog struct {
 
 const maxItems = 3000
 
+// Few people rate titles in these on TMDB, so a lower vote minimum applies
+// (ADR 0003).
+var smallAudienceLangs = map[string]bool{"mr": true, "ta": true, "te": true, "ml": true}
+
 // A TMDB average from fewer votes than this is too noisy to show.
 const minRatingVotes = 20
 
@@ -105,7 +109,7 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 				// No community signal yet: fall back to TMDB ratings, discounted
 				// so real recommendations always outrank them.
 				minVotes := 50
-				if t.Lang == "mr" {
+				if smallAudienceLangs[t.Lang] {
 					minVotes = 15
 				}
 				if t.VoteCount < minVotes || t.VoteAverage < 6.8 {

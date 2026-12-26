@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ALL_LANGUAGES, ALL_PLATFORMS, exportBackup, importBackup } from '../lib/store.js'
 import { preload } from '../lib/sync.js'
+import { coverage, coverageNote, isLow } from '../lib/coverage.js'
 import { Chip, Section } from '../components/ui.jsx'
 import Backdrop from '../components/Backdrop.jsx'
 
@@ -84,6 +85,9 @@ export default function Setup({ store, update, go, catalog, account }) {
   const fileRef = useRef(null)
   const [msg, setMsg] = useState(null) // { text, ok }
   const s = store.settings
+  // Unknown until the catalogue has loaded: no badges before that.
+  const counts = catalog.status === 'ready' ? coverage(catalog.data.items, s.platforms) : null
+  const thin = counts ? ALL_LANGUAGES.filter((l) => isLow(counts, l.id)) : []
 
   const toggle = (key, id) =>
     update((st) => {
@@ -150,9 +154,17 @@ export default function Setup({ store, update, go, catalog, account }) {
       <Section title="Languages">
         <div className="flex flex-wrap gap-2">
           {ALL_LANGUAGES.map((l) => (
-            <Chip key={l.id} on={s.languages.includes(l.id)} onClick={() => toggle('languages', l.id)}>{l.label}</Chip>
+            <Chip key={l.id} on={s.languages.includes(l.id)} onClick={() => toggle('languages', l.id)}>
+              <span className="flex flex-col items-center py-1 leading-tight">
+                {l.label}
+                {thin.includes(l) && <span className="text-[11px] font-normal">few titles yet</span>}
+              </span>
+            </Chip>
           ))}
         </div>
+        {thin.filter((l) => s.languages.includes(l.id)).map((l) => (
+          <p key={l.id} className="text-[13px] text-muted">{coverageNote(counts[l.id] ?? 0, l.label)}</p>
+        ))}
       </Section>
 
       <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-hair bg-card px-4 py-3.5">

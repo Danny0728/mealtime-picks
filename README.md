@@ -107,7 +107,7 @@ Add under **Settings → Secrets and variables → Actions**:
 | `TMDB_TOKEN` | themoviedb.org → Settings → API → *API Read Access Token*. Needed for real data. |
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` | reddit.com/prefs/apps → *create app* → type **script**. |
 | `REDDIT_USER_AGENT` | e.g. `mealtime-picks/0.1 by u/yourname` |
-| `YOUTUBE_API_KEY` | Google Cloud console → enable *YouTube Data API v3* → create an API key. A run uses about 2,000 of the 10,000 free daily units. |
+| `YOUTUBE_API_KEY` | Google Cloud console → enable *YouTube Data API v3* → create an API key. A run uses at most about 2,100 of the 10,000 free daily units. |
 | `INSTAGRAM_TOKEN`, `INSTAGRAM_USER_ID` | Optional, only after Meta approves App Review for Hashtag Search. |
 
 Then run **Actions → Weekly fetch → Run workflow** once. After that it runs every Monday morning IST.

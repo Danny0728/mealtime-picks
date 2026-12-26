@@ -1,6 +1,6 @@
 {
   "region": "IN",
-  "languages": ["mr", "hi", "en"],
+  "languages": ["mr", "hi", "en", "ta", "te", "ml"],
   "unsafeIds": ["tmdb:tv:39340"],
   "budgets": {
     "tmdbPoolPagesPerLanguage": 10,
@@ -8,11 +8,11 @@
     "koreanPoolPages": 5,
     "animePoolPages": 8,
     "tmdbSearchResolves": 150,
-    "tmdbDetails": 1500,
+    "tmdbDetails": 2500,
     "redditQueries": 40,
     "redditThreadsPerQuery": 10,
     "redditTrustedSubSearches": 8,
-    "youtubeSearches": 15,
+    "youtubeSearches": 20,
     "youtubeCommentPages": 60,
     "instagramUniqueHashtagsPer7Days": 30
   },
@@ -23,6 +23,9 @@
     "best documentaries netflix india",
     "hidden gem web series india",
     "underrated marathi movies",
+    "underrated tamil movies",
+    "underrated telugu movies",
+    "underrated malayalam movies",
     "best stand up comedy specials",
     "underrated k-drama recommendations",
     "best korean movies like parasite",

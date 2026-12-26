@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -108,11 +109,10 @@ func (p *Pipeline) step(name string, fn func() error) {
 	p.Log.Printf("%s: done in %s", name, time.Since(start).Round(time.Second))
 }
 
+// languages is what to search for: the configured languages plus any the
+// household added in the app.
 func (p *Pipeline) languages() []string {
-	if len(p.Feedback.Settings.Languages) > 0 {
-		return p.Feedback.Settings.Languages
-	}
-	return p.Cfg.Languages
+	return dedupeStrings(append(slices.Clone(p.Cfg.Languages), p.Feedback.Settings.Languages...))
 }
 
 // --- TMDB pool -------------------------------------------------------------
@@ -312,14 +312,9 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 	defer func() { p.stats.YouTubeUnits = yc.Units }()
 
 	// 1. Recommendation videos: their descriptions and comments mention titles.
-	recQueries := append([]string{}, yb.RecommendationQueries...)
-	for _, l := range langs {
-		if n := discover.LangName(l); n != "" {
-			recQueries = append(recQueries, "must watch "+n+" movies", "best "+n+" web series")
-		}
-	}
+	recQueries := discover.RecommendationQueries(yb.RecommendationQueries, langs, p.Now)
 	half := searches / 2
-	for i, q := range dedupeStrings(recQueries) {
+	for i, q := range recQueries {
 		if i >= half {
 			break
 		}
