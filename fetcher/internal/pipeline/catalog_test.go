@@ -10,7 +10,7 @@ import (
 	"mealtime/fetcher/internal/state"
 )
 
-// `safe` is the Sweet rule of ADR 0001 with Amendment A.
+// `safe` is the Sweet rule of ADR 0001 with Amendments A and C.
 func TestFamilySafe(t *testing.T) {
 	const blocked = "tmdb:tv:39340"
 	tiers := map[string]config.AgeTier{
@@ -39,7 +39,12 @@ func TestFamilySafe(t *testing.T) {
 		{"U tv mystery for kids", tv("U", "Mystery", "Kids"), nil, true},
 		{"U film crime", movie("U", "Crime"), nil, false},
 		{"U film crime for families", movie("U", "Crime", "Family"), nil, true},
-		{"U tv comedy", tv("U", "Comedy"), nil, true},
+		{"U tv comedy, no US rating, unlisted", tv("U", "Comedy"), nil, false},
+		{"U tv comedy, tier all", listed("all", tv("U", "Comedy")), nil, true},
+		{"U tv comedy, TV-PG in the US", model.Title{Kind: "tv", Certification: "U", CertUS: "TV-PG", Genres: []string{"Comedy"}}, nil, true},
+		{"U tv for kids, unlisted", tv("U", "Kids"), nil, true},
+		{"U film, unlisted", movie("U", "Comedy"), nil, true},
+		{"U film, tier 13", listed("teen", movie("U", "Comedy")), nil, false},
 		{"U in India, TV-14 in the US", model.Title{Kind: "tv", Certification: "U", CertUS: "TV-14"}, nil, false},
 		{"only a US rating", model.Title{Kind: "movie", CertUS: "PG"}, nil, true},
 		{"unrated, tier all", listed("all", tv("", "Comedy")), nil, true},
@@ -48,7 +53,7 @@ func TestFamilySafe(t *testing.T) {
 		{"unrated, tier 16", listed("older", movie("", "Comedy")), nil, false},
 		{"unrated, tier 18", listed("adult", movie("", "Comedy")), nil, false},
 		{"unrated, unlisted, even a family film", movie("", "Family"), nil, false},
-		{"a cert wins over the tier", listed("all", movie("A")), nil, false},
+		{"A film, tier all", listed("all", movie("A")), nil, false},
 		{"tier all but risky", listed("all", movie("", "Thriller")), nil, false},
 		{"tier all but a bit dark", listed("all", tv("", "Drama")), dark(0.13), false},
 		{"id in unsafeIds", listed(blocked, tv("U", "Comedy")), nil, false},
@@ -93,6 +98,46 @@ func TestEffectiveAgeFromTier(t *testing.T) {
 		if got := effectiveAge(model.Title{ID: "x"}, tiers); got != want {
 			t.Errorf("tier %q: age %d, want %d", tier, got, want)
 		}
+	}
+}
+
+// ADR 0001, Amendment C: which of the certificates and the tier count. The
+// same cases, as levels, are in web/src/lib/picker.test.js.
+func TestEffectiveAge(t *testing.T) {
+	tests := []struct {
+		name, kind, in, us, genre, tier string
+		want                            int
+	}{
+		{"U tv comedy, no US rating, unlisted", "tv", "U", "", "Comedy", "", 18},
+		{"U tv comedy, unknown US rating", "tv", "U", "NR", "Comedy", "", 18},
+		{"U tv comedy, tier all", "tv", "U", "", "Comedy", "all", 0},
+		{"U tv comedy, tier 13", "tv", "U", "", "Comedy", "13", 13},
+		{"U tv comedy, TV-PG in the US", "tv", "U", "TV-PG", "Comedy", "", 7},
+		{"U/A 7+ tv comedy, unlisted", "tv", "U/A 7+", "", "Comedy", "", 18},
+		{"U/A 13+ tv comedy, unlisted", "tv", "U/A 13+", "", "Comedy", "", 13},
+		{"U tv for kids, unlisted", "tv", "U", "", "Kids", "", 0},
+		{"U tv for kids, tier 13", "tv", "U", "", "Kids", "13", 13},
+		{"U tv crime, unlisted", "tv", "U", "", "Crime", "", 18},
+		{"U tv crime, TV-PG in the US, tier 16", "tv", "U", "TV-PG", "Crime", "16", 16},
+		{"U tv crime, TV-14 in the US, tier 18", "tv", "U", "TV-14", "Crime", "18", 13},
+		{"U film, unlisted", "movie", "U", "", "Comedy", "", 0},
+		{"U film, tier 13", "movie", "U", "", "Comedy", "13", 13},
+		{"U film, PG in the US, tier 18", "movie", "U", "PG", "Comedy", "18", 7},
+		{"U/A 16+ film, tier all", "movie", "U/A 16+", "", "Comedy", "all", 16},
+		{"A film, tier all", "movie", "A", "", "Comedy", "all", 18},
+		{"unknown cert, tier 13", "movie", "NR", "", "Comedy", "13", 13},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			title := model.Title{ID: "x", Kind: tt.kind, Certification: tt.in, CertUS: tt.us, Genres: []string{tt.genre}}
+			tiers := map[string]config.AgeTier{}
+			if tt.tier != "" {
+				tiers["x"] = config.AgeTier{Tier: tt.tier}
+			}
+			if got := effectiveAge(title, tiers); got != tt.want {
+				t.Errorf("effectiveAge = %d, want %d", got, tt.want)
+			}
+		})
 	}
 }
 

@@ -81,7 +81,7 @@ var riskyGenres = map[string]bool{"Crime": true, "Thriller": true, "Horror": tru
 var kidGenres = map[string]bool{"Family": true, "Kids": true}
 
 // BuildCatalog scores every title and writes the app's catalog.
-// Titles in unsafeIDs are never marked family-safe; ageTiers ages the unrated.
+// Titles in unsafeIDs are never marked family-safe; ageTiers are the reviewed ages.
 func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, ytMin, ytMax int, unsafeIDs []string, ageTiers map[string]config.AgeTier) Catalog {
 	unsafe := map[string]bool{}
 	for _, id := range unsafeIDs {
@@ -249,8 +249,8 @@ func youtubeQuality(ts *state.TitleState, sig score.Signals) float64 {
 	return 0.55*engagement + 0.45*crowd
 }
 
-// familySafe is the Sweet rule (ADR 0001, Amendment A): nothing grim or
-// risky, and for age 7 at most, or reviewed as tier "all". The picker applies
+// familySafe is the Sweet rule (ADR 0001, Amendments A and C): nothing grim or
+// risky, and for age 7 at most (see effectiveAge). The picker applies
 // the same rule (isSafe in web/src/lib/picker.js); change both together.
 func familySafe(t model.Title, sig score.Signals, unsafeIDs map[string]bool, tiers map[string]config.AgeTier) bool {
 	if t.Adult || unsafeIDs[t.ID] || sig.Aspects["notkids"] >= 0.1 || sig.Aspects["dark"] >= 0.1 {
@@ -268,15 +268,29 @@ func familySafe(t model.Title, sig score.Signals, unsafeIDs map[string]bool, tie
 // Ages of the reviewed tiers. A title nobody has reviewed counts as 18.
 var tierAges = map[string]int{"all": 0, "13": 13, "16": 16, "18": 18}
 
-// effectiveAge is the certificate's age, or without a usable one the tier's.
+// effectiveAge is the age that counts (ADR 0001, Amendment C). The picker
+// applies the same rule (effectiveAge in web/src/lib/picker.js); change both
+// together.
 func effectiveAge(t model.Title, tiers map[string]config.AgeTier) int {
-	if age, ok := strictestAge(t); ok {
+	age, rated := strictestAge(t)
+	_, ratedUS := model.CertAge(t.CertUS)
+	tier, tiered := tierAges[tiers[t.ID].Tier]
+	// TMDB's Indian "U" on TV is unreliable (The Handmaid's Tale has one), so a
+	// mild certificate needs a US rating or a kids genre to back it up, and on
+	// a risky show it never counts.
+	unproven := t.Kind == "tv" && age <= 7 && !hasGenre(t, kidGenres) && (!ratedUS || hasGenre(t, riskyGenres))
+	switch {
+	case !rated || unproven:
+		if tiered {
+			return tier
+		}
+		return 18
+	case ratedUS:
 		return age
+	default:
+		// A tier can raise an Indian certificate, never lower it.
+		return max(age, tier)
 	}
-	if age, ok := tierAges[tiers[t.ID].Tier]; ok {
-		return age
-	}
-	return 18
 }
 
 // strictestAge is the higher of the Indian and US ages; false when neither is known.

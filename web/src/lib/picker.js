@@ -61,14 +61,19 @@ function strictestAge(item) {
 // Ages of the reviewed tiers. A title nobody has reviewed counts as 18.
 const TIER_AGES = { all: 0, 13: 13, 16: 16, 18: 18 }
 
-// The certificate's age, or without a usable one the reviewed tier's.
+// The age that counts (ADR 0001, Amendment C). The same rule as effectiveAge in
+// fetcher/internal/pipeline/catalog.go; change both together.
 function effectiveAge(item) {
   const age = strictestAge(item)
-  // TMDB's Indian "U" on TV is unreliable (True Detective has one), so on a
-  // risky show it doesn't count as a certificate.
-  const unbelievable = item.kind === 'tv' && age <= 7 && hasGenre(item, RISKY_GENRES) && !hasGenre(item, KID_GENRES)
-  if (age !== null && !unbelievable) return age
-  return TIER_AGES[AGE_TIERS[item.id]] ?? 18
+  const ratedUS = certAge(item.certUS) !== null
+  const tier = TIER_AGES[AGE_TIERS[item.id]]
+  // TMDB's Indian "U" on TV is unreliable (The Handmaid's Tale has one), so a
+  // mild certificate needs a US rating or a kids genre to back it up, and on a
+  // risky show it never counts.
+  const unproven = item.kind === 'tv' && age <= 7 && !hasGenre(item, KID_GENRES) && (!ratedUS || hasGenre(item, RISKY_GENRES))
+  if (age === null || unproven) return tier ?? 18
+  // A tier can raise an Indian certificate, never lower it.
+  return ratedUS ? age : Math.max(age, tier ?? 0)
 }
 
 // Spicy only, whatever the age says.
@@ -76,7 +81,7 @@ const notForKids = (item) => UNSAFE_IDS.has(item.id) || (item.aspects?.notkids ?
 // YouTube has no certificates or tiers: only the curated channels are for kids.
 const ageFor = (item) => (item.kind !== 'youtube' ? effectiveAge(item) : SAFE_CHANNELS.has(item.channel) ? 0 : 18)
 
-// The Sweet rule (ADR 0001, Amendment A), also what "Family-safe only"
+// The Sweet rule (ADR 0001, Amendments A and C), also what "Family-safe only"
 // applies. The same rule as familySafe in
 // fetcher/internal/pipeline/catalog.go; change both together. It is applied
 // again here because a phone can hold an old catalogue: its `safe: false`

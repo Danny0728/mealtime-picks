@@ -85,7 +85,7 @@ test('four spice levels, mildest first', () => {
   )
 })
 
-// ADR 0001 with Amendments A and B: the mildest level each title shows at.
+// ADR 0001 with Amendments A, B and C: the mildest level each title shows at.
 // Every item says `safe: true`, as an old cached catalogue would, so a
 // rejection here is the picker's own. The Sweet cases match the fetcher's
 // TestFamilySafe.
@@ -113,7 +113,19 @@ for (const [name, o, level] of [
   ['U tv crime', tv({ cert: 'U', genres: ['Crime'] }), 'spicy'],
   ['U tv war & politics', tv({ cert: 'U', genres: ['War & Politics'] }), 'spicy'],
   ['U tv mystery for kids', tv({ cert: 'U', genres: ['Mystery', 'Kids'] }), 'sweet'],
-  ['U tv comedy', tv({ cert: 'U' }), 'sweet'],
+  ['U tv comedy, no US rating, unlisted', tv({ cert: 'U' }), 'spicy'],
+  ['U tv comedy, unknown US rating', tv({ cert: 'U', certUS: 'NR' }), 'spicy'],
+  ['U tv comedy, tier all', tv({ id: tiered('all'), cert: 'U' }), 'sweet'],
+  ['U tv comedy, tier 13', tv({ id: tiered('13'), cert: 'U' }), 'tangy'],
+  ['U tv comedy, TV-PG in the US', tv({ cert: 'U', certUS: 'TV-PG' }), 'sweet'],
+  ['U/A 7+ tv comedy, unlisted', tv({ cert: 'U/A 7+' }), 'spicy'],
+  ['U/A 13+ tv comedy, unlisted', tv({ cert: 'U/A 13+' }), 'tangy'],
+  ['U tv for kids, unlisted', tv({ cert: 'U', genres: ['Kids'] }), 'sweet'],
+  ['U tv for kids, tier 13', tv({ id: tiered('13'), cert: 'U', genres: ['Kids'] }), 'tangy'],
+  ['U tv crime, TV-PG in the US, tier 16', tv({ id: tiered('16'), cert: 'U', certUS: 'TV-PG', genres: ['Crime'] }), 'masaledar'],
+  ['U film, tier 13', { id: tiered('13'), cert: 'U' }, 'tangy'],
+  ['U film, PG in the US, tier 18', { id: tiered('18'), cert: 'U', certUS: 'PG' }, 'sweet'],
+  ['U/A 16+ film, tier all', { id: tiered('all'), cert: 'U/A 16+' }, 'masaledar'],
   ['U film crime', { cert: 'U', genres: ['Crime'] }, 'tangy'],
   ['U film crime for families', { cert: 'U', genres: ['Crime', 'Family'] }, 'sweet'],
   ['unrated and unlisted, even a family film', { genres: ['Family'] }, 'spicy'],
@@ -123,7 +135,7 @@ for (const [name, o, level] of [
   ['unrated, tier 13', { id: tiered('13') }, 'tangy'],
   ['unrated, tier 16', { id: tiered('16') }, 'masaledar'],
   ['unrated, tier 18', { id: tiered('18') }, 'spicy'],
-  ['a cert wins over the tier', { id: tiered('all'), cert: 'A' }, 'spicy'],
+  ['A film, tier all', { id: tiered('all'), cert: 'A' }, 'spicy'],
   ['tier all but risky', { id: tiered('all'), genres: ['Thriller'] }, 'tangy'],
   ['tier all but a bit dark', { id: tiered('all'), aspects: { dark: 0.13 } }, 'tangy'],
   ['U in India, TV-14 in the US', tv({ cert: 'U', certUS: 'TV-14' }), 'tangy'],
@@ -166,7 +178,8 @@ test('a disallowed series is not offered as "continue"', () => {
   assert.equal(continues(kohrra, 'masaledar'), true)
   assert.equal(continues(kohrra, 'spicy'), true)
   assert.equal(continues(kohrra, 'spicy', true), false, '"Family-safe only" holds for continuing too')
-  assert.equal(continues({ cert: 'U' }, 'sweet'), true)
+  assert.equal(continues({ cert: 'U', certUS: 'TV-PG' }, 'sweet'), true)
+  assert.equal(continues({ cert: 'U' }, 'masaledar'), false, 'an Indian U alone does not clear a show')
 })
 
 test('other languages are allowed, but yours win a tie', () => {
