@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 type Budgets struct {
@@ -104,17 +105,19 @@ func Load(path string) (Config, error) {
 }
 
 func LoadSecrets() Secrets {
-	ua := os.Getenv("REDDIT_USER_AGENT")
+	// A pasted secret often ends in a newline, which would defeat redaction.
+	env := func(name string) string { return strings.TrimSpace(os.Getenv(name)) }
+	ua := env("REDDIT_USER_AGENT")
 	if ua == "" {
 		ua = "mealtime-picks/0.1 (family recommender; contact via GitHub)"
 	}
 	return Secrets{
-		TMDBToken:          os.Getenv("TMDB_TOKEN"),
-		RedditClientID:     os.Getenv("REDDIT_CLIENT_ID"),
-		RedditClientSecret: os.Getenv("REDDIT_CLIENT_SECRET"),
+		TMDBToken:          env("TMDB_TOKEN"),
+		RedditClientID:     env("REDDIT_CLIENT_ID"),
+		RedditClientSecret: env("REDDIT_CLIENT_SECRET"),
 		RedditUserAgent:    ua,
-		YouTubeKey:         os.Getenv("YOUTUBE_API_KEY"),
-		InstagramToken:     os.Getenv("INSTAGRAM_TOKEN"),
-		InstagramUserID:    os.Getenv("INSTAGRAM_USER_ID"),
+		YouTubeKey:         env("YOUTUBE_API_KEY"),
+		InstagramToken:     env("INSTAGRAM_TOKEN"),
+		InstagramUserID:    env("INSTAGRAM_USER_ID"),
 	}
 }
