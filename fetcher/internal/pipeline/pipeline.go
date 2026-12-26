@@ -41,6 +41,9 @@ type Pipeline struct {
 	pending []pendingComment // comments with phrases we couldn't match yet
 	unknown map[string]int
 	stats   Stats
+
+	sourceErrors int    // request errors of the source being read
+	lastError    string // the latest of them
 }
 
 type Stats struct {
@@ -51,6 +54,8 @@ type Stats struct {
 	Resolved      int `json:"resolved"`
 	YouTubeUnits  int `json:"youtubeUnits"`
 	InstagramTags int `json:"instagramTags"`
+	// How each community source did (ADR 0004).
+	Sources map[string]SourceStats `json:"sources,omitempty"`
 }
 
 type pendingComment struct {
@@ -78,19 +83,13 @@ func (p *Pipeline) Run(ctx context.Context) Stats {
 	}
 	p.buildGazetteer()
 	p.step("saved shares", func() error { p.ingestSaved(); return nil })
-	if p.Secrets.RedditClientID != "" && p.Secrets.RedditClientSecret != "" {
-		p.step("reddit", func() error { return p.reddit(ctx, langs) })
-	} else {
-		p.Log.Println("Reddit credentials not set: skipping Reddit")
-	}
-	if p.Secrets.YouTubeKey != "" {
-		p.step("youtube", func() error { return p.youtube(ctx, langs) })
-	} else {
-		p.Log.Println("YOUTUBE_API_KEY not set: skipping YouTube")
-	}
-	if p.Cfg.Instagram.Enabled && p.Secrets.InstagramToken != "" && p.Secrets.InstagramUserID != "" {
-		p.step("instagram", func() error { return p.instagram(ctx) })
-	}
+	p.stats.Sources = map[string]SourceStats{}
+	p.source("reddit", true, p.Secrets.RedditClientID != "" && p.Secrets.RedditClientSecret != "",
+		func() error { return p.reddit(ctx, langs) })
+	p.source("youtube", true, p.Secrets.YouTubeKey != "",
+		func() error { return p.youtube(ctx, langs) })
+	p.source("instagram", p.Cfg.Instagram.Enabled, p.Secrets.InstagramToken != "" && p.Secrets.InstagramUserID != "",
+		func() error { return p.instagram(ctx) })
 	if p.tmdb != nil {
 		p.step("resolve unknown titles", func() error { return p.resolve(ctx) })
 		p.step("tmdb details", func() error { return p.enrich(ctx) })
@@ -107,6 +106,32 @@ func (p *Pipeline) step(name string, fn func() error) {
 		return
 	}
 	p.Log.Printf("%s: done in %s", name, time.Since(start).Round(time.Second))
+}
+
+// source reads one community source, if it can, and records how it went.
+func (p *Pipeline) source(name string, enabled, creds bool, fn func() error) {
+	threads, comments := p.stats.Threads, p.stats.Comments
+	p.sourceErrors, p.lastError = 0, ""
+	switch {
+	case !enabled:
+		p.Log.Printf("%s: disabled in config", name)
+	case !creds:
+		p.Log.Printf("%s: credentials not set, skipping", name)
+	default:
+		p.step(name, fn)
+	}
+	threads, comments = p.stats.Threads-threads, p.stats.Comments-comments
+	p.stats.Sources[name] = SourceStats{
+		Status:  sourceStatus(enabled, creds, comments, p.sourceErrors),
+		Threads: threads, Comments: comments, Errors: p.sourceErrors, LastError: p.lastError,
+	}
+}
+
+// sourceError logs a failed source request and counts it.
+func (p *Pipeline) sourceError(err error, format string, args ...any) {
+	p.sourceErrors++
+	p.lastError = fmt.Sprintf(format, args...) + ": " + err.Error()
+	p.Log.Print(p.lastError)
 }
 
 // languages is what to search for: the configured languages plus any the
@@ -270,7 +295,7 @@ func (p *Pipeline) reddit(ctx context.Context, langs []string) error {
 	for _, q := range queries {
 		threads, err := rc.Search(ctx, q.Text, q.Subreddit, 25)
 		if err != nil {
-			p.Log.Printf("reddit search %q: %v", q.Text, err)
+			p.sourceError(err, "reddit search %q", q.Text)
 			continue
 		}
 		sort.Slice(threads, func(i, j int) bool { return threads[i].Comments > threads[j].Comments })
@@ -285,7 +310,7 @@ func (p *Pipeline) reddit(ctx context.Context, langs []string) error {
 			th.QueryLang = q.Lang
 			comments, err := rc.TopComments(ctx, th, 100)
 			if err != nil {
-				p.Log.Printf("reddit comments %s: %v", th.ID, err)
+				p.sourceError(err, "reddit comments %s", th.ID)
 				continue
 			}
 			// Low-agreement comments are noise.
@@ -321,7 +346,7 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 		hits, err := yc.Search(ctx, q, "", 10)
 		searches--
 		if err != nil {
-			p.Log.Printf("youtube search %q: %v", q, err)
+			p.sourceError(err, "youtube search %q", q)
 			continue
 		}
 		for _, h := range hits {
@@ -333,6 +358,7 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 			comments, err := yc.Comments(ctx, h.VideoID, h.ChannelID, 100)
 			commentPages--
 			if err != nil {
+				p.sourceError(err, "youtube comments %s", h.VideoID)
 				continue
 			}
 			// The creator's own list (description) is a recommendation too.
@@ -351,7 +377,7 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 		hits, err := yc.Search(ctx, q, "", 15)
 		searches--
 		if err != nil {
-			p.Log.Printf("youtube search %q: %v", q, err)
+			p.sourceError(err, "youtube search %q", q)
 			continue
 		}
 		mood := queryMood(q)
@@ -368,7 +394,7 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 	for _, ch := range yb.CuratedChannels {
 		up, err := yc.ChannelUploads(ctx, ch.ID, 25)
 		if err != nil {
-			p.Log.Printf("youtube channel %s: %v", ch.Name, err)
+			p.sourceError(err, "youtube channel %s", ch.Name)
 			continue
 		}
 		for _, id := range up {
@@ -379,7 +405,7 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 
 	videos, err := yc.Videos(ctx, dedupeStrings(ids))
 	if err != nil {
-		p.Log.Printf("youtube videos: %v", err)
+		p.sourceError(err, "youtube videos")
 	}
 	for _, v := range videos {
 		if v.Adult || v.Runtime < yb.MinDurationMin || v.Runtime > yb.MaxDurationMin {
@@ -400,6 +426,7 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 		comments, err := yc.Comments(ctx, vid, "", 50)
 		commentPages--
 		if err != nil {
+			p.sourceError(err, "youtube comments %s", vid)
 			continue
 		}
 		p.ingestSelf(model.Thread{Platform: "youtube", ID: vid, Venue: v.Channel, Title: v.Name}, v.ID, comments)
@@ -438,15 +465,19 @@ func (p *Pipeline) instagram(ctx context.Context) error {
 		if id == "" {
 			var err error
 			id, err = ic.HashtagID(ctx, tag)
-			if err != nil || id == "" {
-				p.Log.Printf("instagram #%s: %v", tag, err)
+			if err != nil {
+				p.sourceError(err, "instagram #%s", tag)
+				continue
+			}
+			if id == "" {
+				p.Log.Printf("instagram #%s: no such hashtag", tag)
 				continue
 			}
 			ig.HashtagIDs[tag] = id
 		}
 		media, err := ic.Media(ctx, tag, id)
 		if err != nil {
-			p.Log.Printf("instagram #%s media: %v", tag, err)
+			p.sourceError(err, "instagram #%s media", tag)
 		}
 		for _, m := range media {
 			h := fmt.Sprintf("%x", sha1.Sum([]byte(text.Norm(m.Text))))

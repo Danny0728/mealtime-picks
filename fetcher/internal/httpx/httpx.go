@@ -4,10 +4,14 @@ package httpx
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -54,8 +58,35 @@ type StatusError struct {
 
 func (e *StatusError) Error() string { return fmt.Sprintf("http %d: %s", e.Code, e.Body) }
 
+// queryRe matches a query string inside error text. API keys travel there.
+var queryRe = regexp.MustCompile(`\?[^\s"'<>]*=[^\s"'<>]*`)
+
+func stripQueries(s string) string { return queryRe.ReplaceAllString(s, "") }
+
+// cleanError keeps the cause for errors.Is/As but drops query strings from its
+// text, so it is safe to log and to publish in a run summary.
+type cleanError struct{ cause error }
+
+func (e cleanError) Error() string { return stripQueries(e.cause.Error()) }
+func (e cleanError) Unwrap() error { return e.cause }
+
+func clean(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		ue.URL, _, _ = strings.Cut(ue.URL, "?")
+	}
+	return cleanError{err}
+}
+
 // Do sends req (re-created by build on each attempt) and decodes JSON into out.
 func (c *Client) Do(ctx context.Context, build func() (*http.Request, error), out any) error {
+	return clean(c.do(ctx, build, out))
+}
+
+func (c *Client) do(ctx context.Context, build func() (*http.Request, error), out any) error {
 	var lastErr error
 	for attempt := 0; attempt < 4; attempt++ {
 		if err := c.wait(ctx); err != nil {
@@ -80,13 +111,13 @@ func (c *Client) Do(ctx context.Context, build func() (*http.Request, error), ou
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-			lastErr = &StatusError{resp.StatusCode, truncate(string(body))}
+			lastErr = &StatusError{resp.StatusCode, truncate(stripQueries(string(body)))}
 			retry, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
 			backoff(ctx, attempt, retry)
 			continue
 		}
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
-			return &StatusError{resp.StatusCode, truncate(string(body))}
+			return &StatusError{resp.StatusCode, truncate(stripQueries(string(body)))}
 		}
 		if out == nil {
 			return nil
@@ -104,8 +135,11 @@ func (c *Client) Get(ctx context.Context, url string, out any) error {
 	return c.Do(ctx, func() (*http.Request, error) { return http.NewRequest(http.MethodGet, url, nil) }, out)
 }
 
+// backoffUnit is a variable so tests don't sleep for real.
+var backoffUnit = time.Second
+
 func backoff(ctx context.Context, attempt, retryAfter int) {
-	d := time.Duration(1<<attempt) * time.Second
+	d := time.Duration(1<<attempt) * backoffUnit
 	if retryAfter > 0 {
 		d = time.Duration(retryAfter) * time.Second
 	}

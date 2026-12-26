@@ -60,6 +60,11 @@ func main() {
 		lg.Fatalf("save state: %v", err)
 	}
 	cat := pipeline.BuildCatalog(st, stats, cfg.Region, time.Now(), cfg.YouTube.MinDurationMin, cfg.YouTube.MaxDurationMin, cfg.UnsafeIDs)
+	// Reported even when the catalog is kept, and never fatal: the workflow
+	// turns a broken signal red after state and catalog are saved.
+	if err := pipeline.Report(os.Stdout, stats, cat.Items, *offline, os.Getenv); err != nil {
+		lg.Printf("report: %v", err)
+	}
 	if len(cat.Items) == 0 {
 		// Never replace a working catalog with an empty one (e.g. missing keys).
 		lg.Printf("catalog would be empty; keeping the existing %s", *outPath)

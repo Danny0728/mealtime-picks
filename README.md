@@ -110,6 +110,9 @@ Add under **Settings → Secrets and variables → Actions**:
 | `YOUTUBE_API_KEY` | Google Cloud console → enable *YouTube Data API v3* → create an API key. A run uses at most about 2,100 of the 10,000 free daily units. |
 | `INSTAGRAM_TOKEN`, `INSTAGRAM_USER_ID` | Optional, only after Meta approves App Review for Hashtag Search. |
 
+A red `signal-check` job means no community source worked (the catalog is still saved and deployed).
+The fetch job's summary shows each source's last error: check `YOUTUBE_API_KEY`, `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET` (plus `INSTAGRAM_TOKEN` and `INSTAGRAM_USER_ID` if Instagram is enabled).
+
 Then run **Actions → Weekly fetch → Run workflow** once. After that it runs every Monday morning IST.
 
 </details>
