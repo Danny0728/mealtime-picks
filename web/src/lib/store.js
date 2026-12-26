@@ -76,8 +76,21 @@ export function save(store) {
 
 // "Family-safe only" used to be on by default. A saved "on" that nobody chose
 // is switched off; Setup sets familySafeSet when the household uses the toggle.
+// familySafeWasOn keeps the note about it on Home until someone answers.
 export function migrateSettings(settings) {
-  return settings.familySafe && !settings.familySafeSet ? { ...settings, familySafe: false } : settings
+  return settings.familySafe && !settings.familySafeSet ? { ...settings, familySafe: false, familySafeWasOn: true } : settings
+}
+
+// Any answer about the switched-off lock closes the note on Home. Both return
+// a new store, for update().
+export function answerFamilySafeNote(store, turnOn) {
+  const { familySafeWasOn, ...settings } = store.settings
+  return { ...store, settings: turnOn ? { ...settings, familySafe: true, familySafeSet: true } : settings }
+}
+
+export function toggleFamilySafe(store) {
+  const { familySafeWasOn, ...settings } = store.settings
+  return { ...store, settings: { ...settings, familySafe: !settings.familySafe, familySafeSet: true } }
 }
 
 export function normalize(s) {

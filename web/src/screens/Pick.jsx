@@ -5,13 +5,15 @@ import { ctaState } from '../lib/cta.js'
 import { shouldNudge } from '../lib/nudge.js'
 import PosterWall from '../components/PosterWall.jsx'
 import SignInNudge from '../components/SignInNudge.jsx'
+import FamilySafeNote from '../components/FamilySafeNote.jsx'
+import { answerFamilySafeNote } from '../lib/store.js'
 import { Avatar } from './Setup.jsx'
 import { Bookmark, Chip, Flame, Inbox, Lock, NavButton, Pause, SearchIcon, Section, Sliders, ThumbUp } from '../components/ui.jsx'
 
 const DAY = 864e5
 const PROJECTOR_MS = 700
 
-export default function PickScreen({ store, go, catalog, byId, account, vault, onPick, onFeedback, nudgeDismissed, onDismissNudge }) {
+export default function PickScreen({ store, update, go, catalog, byId, account, vault, onPick, onFeedback, nudgeDismissed, onDismissNudge }) {
   const [ask, setAsk] = useState(store.lastAsk)
   const [thanks, setThanks] = useState(null)
   const set = (k, v) => setAsk((a) => ({ ...a, [k]: v }))
@@ -36,12 +38,20 @@ export default function PickScreen({ store, go, catalog, byId, account, vault, o
     if (thanks) thanksRef.current?.focus({ preventScroll: true })
   }, [thanks])
 
+  // The old "Family-safe only: on" was switched off; ask until answered.
+  const lockNote = Boolean(store.settings.familySafeWasOn)
+  const spicyHeadingRef = useRef(null)
+  const answerLockNote = (turnOn) => {
+    update((st) => answerFamilySafeNote(st, turnOn))
+    spicyHeadingRef.current?.focus({ preventScroll: true })
+  }
+
   // The sign-in nudge: after a first like, one question at a time.
   const [triedSignIn, setTriedSignIn] = useState(false)
   const signedInHere = triedSignIn && Boolean(account.user)
   const nudging =
     !signedInHere &&
-    shouldNudge({ store, account, dismissed: nudgeDismissed, asking: Boolean(pendingItem && !thanks) })
+    shouldNudge({ store, account, dismissed: nudgeDismissed, asking: lockNote || Boolean(pendingItem && !thanks) })
   const signedInRef = useRef(null)
   useEffect(() => {
     if (signedInHere) signedInRef.current?.focus({ preventScroll: true })
@@ -115,6 +125,10 @@ export default function PickScreen({ store, go, catalog, byId, account, vault, o
       {/* Phones: these flow in the page as before. Laptops: the right-hand column. */}
       <div className="contents lg:col-start-2 lg:row-start-2 lg:flex lg:flex-col lg:justify-center lg:gap-[22px]">
 
+      {lockNote && (
+        <FamilySafeNote onTurnOn={() => answerLockNote(true)} onKeepOff={() => answerLockNote(false)} />
+      )}
+
       {pendingItem && !thanks && (
         <div className="flex flex-col gap-3 rounded-2xl border border-hair bg-card p-4">
           <div>
@@ -167,7 +181,7 @@ export default function PickScreen({ store, go, catalog, byId, account, vault, o
         </div>
       </Section>
 
-      <Section title="How spicy tonight?">
+      <Section title="How spicy tonight?" headingRef={spicyHeadingRef}>
         <div className="grid grid-cols-2 gap-2">
           {LEVELS.map((l) => (
             <Chip key={l.id} on={level === l.id} disabled={locked && level !== l.id}

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalize } from './store.js'
+import { answerFamilySafeNote, normalize, toggleFamilySafe } from './store.js'
 
 test('older backups without seen ratings still load', () => {
   const s = normalize({ version: 1, seen: ['a'], history: [] })
@@ -54,6 +54,47 @@ test('"Family-safe only" stays as the household chose it', () => {
   assert.equal(normalize({ settings: { familySafe: false, familySafeSet: true } }).settings.familySafe, false)
   // The default used to be on, so a saved "off" was a choice.
   assert.equal(normalize({ settings: { familySafe: false } }).settings.familySafe, false)
+})
+
+test('switching the old \"Family-safe only\" off is noted, and only then', () => {
+  const s = normalize({ settings: { familySafe: true } })
+  assert.equal(s.settings.familySafe, false)
+  assert.equal(s.settings.familySafeWasOn, true)
+  assert.deepEqual(normalize(s), s)
+
+  for (const settings of [undefined, { familySafe: false }, { familySafe: true, familySafeSet: true }, { familySafe: false, familySafeSet: true }]) {
+    assert.equal('familySafeWasOn' in normalize({ settings }).settings, false, JSON.stringify(settings))
+  }
+})
+
+const unanswered = () => normalize({ settings: { familySafe: true } })
+
+test('\"Turn it back on\" locks the household to Sweet and closes the note', () => {
+  const before = unanswered()
+  const { settings } = answerFamilySafeNote(before, true)
+  assert.equal(settings.familySafe, true)
+  assert.equal(settings.familySafeSet, true)
+  assert.equal('familySafeWasOn' in settings, false)
+  // The old store is untouched, so update() can see the change.
+  assert.equal(before.settings.familySafeWasOn, true)
+})
+
+test('\"Keep it off\" only closes the note', () => {
+  const { familySafeWasOn, ...rest } = unanswered().settings
+  assert.equal(familySafeWasOn, true)
+  assert.deepEqual(answerFamilySafeNote(unanswered(), false).settings, rest)
+})
+
+test('using the Setup toggle, either way, closes the note', () => {
+  const on = toggleFamilySafe(unanswered())
+  assert.equal(on.settings.familySafe, true)
+  assert.equal(on.settings.familySafeSet, true)
+  assert.equal('familySafeWasOn' in on.settings, false)
+
+  const off = toggleFamilySafe({ ...unanswered(), settings: { ...unanswered().settings, familySafe: true } })
+  assert.equal(off.settings.familySafe, false)
+  assert.equal(off.settings.familySafeSet, true)
+  assert.equal('familySafeWasOn' in off.settings, false)
 })
 
 test('seen ratings survive a round trip', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ALL_LANGUAGES, ALL_PLATFORMS, exportBackup, importBackup } from '../lib/store.js'
+import { ALL_LANGUAGES, ALL_PLATFORMS, exportBackup, importBackup, toggleFamilySafe } from '../lib/store.js'
 import { preload } from '../lib/sync.js'
 import { coverage, coverageNote, isLow } from '../lib/coverage.js'
 import { Chip, Section } from '../components/ui.jsx'
@@ -200,7 +200,7 @@ export default function Setup({ store, update, go, catalog, account }) {
           type="checkbox"
           className="size-[22px] shrink-0"
           checked={s.familySafe}
-          onChange={() => update((st) => ((st.settings.familySafe = !st.settings.familySafe), (st.settings.familySafeSet = true), st))}
+          onChange={() => update(toggleFamilySafe)}
         />
       </label>
 
