@@ -74,6 +74,32 @@ test('the picker and fetcher/age_tiers.json agree on every tier', () => {
   assert.deepEqual(AGE_TIERS, Object.fromEntries(Object.entries(reviewed).map(([id, t]) => [id, t.tier])))
 })
 
+// Round 3 reviews. The catalogue is rebuilt daily, so only titles still in it
+// are checked.
+const listed = (movies, shows = '') => {
+  const ids = new Set([...movies.split(' ').map((n) => `tmdb:movie:${n}`), ...shows.split(' ').filter(Boolean).map((n) => `tmdb:tv:${n}`)])
+  const found = items.filter((it) => ids.has(it.id))
+  assert.ok(found.length > 0)
+  return found
+}
+
+test('films reviewed as older than any-age are not in Sweet', () => {
+  const films = listed(
+    '687090 31977 894803 584270 368330 313646 11807 237214 247645 127501 117751 318299 456558 426024 606050 15772 ' +
+    '465958 652601 264066 324857 11 354912 1244492 671 557 558 462718 140607 1295026 206324 564221 19625 645484 ' +
+    '135718 1149791 388333 191714 11518 534075 14752 353898 168245 41053 917 653221 611594 208036 596650 241882 ' +
+    '362045 12259 545273 1267244 26237')
+  assert.deepEqual(films.filter((it) => eligible(it, 'sweet')).map((it) => it.name), [])
+})
+
+test('titles moved out of Masaledar show at Spicy only', () => {
+  const moved = listed(
+    '15067 158503 262543 553837 561118 595633 620883 662237 669671 81782',
+    '105521 1100 135340 1395 1416 1639 18165 221851 2288 229480 2691 31917 32226 34524 37863 39351 4087 43348 ' +
+    '46896 46952 48866 58841 61192 62285 63174 67198 69050 71914 73375 83095')
+  assert.deepEqual(moved.filter((it) => eligible(it, 'masaledar') || !eligible(it, 'spicy')).map((it) => it.name), [])
+})
+
 // The picker keeps its own copy of two fetcher settings the catalogue doesn't carry.
 test('the picker and fetcher/config.json agree on blocked titles and trusted channels', () => {
   const cfg = JSON.parse(readFileSync(new URL('../../../fetcher/config.json', import.meta.url), 'utf8'))
