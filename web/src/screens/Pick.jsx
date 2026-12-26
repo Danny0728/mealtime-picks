@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { LEVELS, MOODS, TIMES } from '../lib/picker.js'
+import { LEVELS, MOODS, TIMES, levelFor } from '../lib/picker.js'
 import { wallPosters } from '../lib/wall.js'
 import { ctaState } from '../lib/cta.js'
 import { shouldNudge } from '../lib/nudge.js'
@@ -66,6 +66,10 @@ export default function PickScreen({ store, go, catalog, byId, account, vault, o
     setProjecting(true)
     setTimeout(serve, PROJECTOR_MS)
   }
+
+  // "Family-safe only" shows Sweet without touching the saved level.
+  const locked = store.settings.familySafe
+  const level = levelFor(store.settings, ask.who)
 
   const ready = catalog.status === 'ready'
   const posters = useMemo(
@@ -166,7 +170,8 @@ export default function PickScreen({ store, go, catalog, byId, account, vault, o
       <Section title="How spicy tonight?">
         <div className="grid grid-cols-2 gap-2">
           {LEVELS.map((l) => (
-            <Chip key={l.id} on={ask.who === l.id} onClick={() => set('who', l.id)} shape="rounded-2xl px-2">
+            <Chip key={l.id} on={level === l.id} disabled={locked && level !== l.id}
+              onClick={locked ? undefined : () => set('who', l.id)} shape="rounded-2xl px-2">
               <span className="flex flex-col items-center gap-0.5 py-2 leading-tight">
                 <span>{l.label} <span aria-hidden="true">{l.emoji}</span></span>
                 <span className="text-[11px] font-normal text-balance opacity-75">{l.meaning}</span>
@@ -174,6 +179,11 @@ export default function PickScreen({ store, go, catalog, byId, account, vault, o
             </Chip>
           ))}
         </div>
+        {locked && (
+          <p className="text-[13px] text-soft">
+            Family-safe only is on. <button type="button" onClick={() => go('setup')} className="min-h-11 font-semibold text-gold underline">Change it in Setup</button>.
+          </p>
+        )}
       </Section>
 
       <div className="flex-1 lg:hidden" />
