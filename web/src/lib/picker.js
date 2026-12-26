@@ -21,12 +21,12 @@ export const MOODS = [
   { id: 'anime', label: 'Anime' },
 ]
 
-// Age rating, in the style of Indian certificates. `max` is the oldest
-// certificate age allowed; unrated titles fall back to the family-safe check.
+// Who's watching, in the style of Indian certificates. suitsAudience has the
+// rule for each.
 export const WHO = [
-  { id: 'all', label: 'Whole gang', ages: 'U · any age', max: 7 },
-  { id: '13', label: 'Teens around', ages: '13+', max: 13 },
-  { id: '18', label: 'Kids asleep', ages: '18+', max: Infinity },
+  { id: 'all', label: 'Whole gang', ages: 'U · any age' },
+  { id: '13', label: 'Teens around', ages: '13+' },
+  { id: '18', label: 'Kids asleep', ages: '18+' },
 ]
 // Older saves used who's watching.
 const LEGACY_WHO = { family: 'all', kids: 'all', adults: '18' }
@@ -43,6 +43,54 @@ export function certAge(cert) {
   if (c === 'UA16+') return 16
   if (c === 'A' || c === 'S' || c === '18+' || c === 'R' || c === 'NC-17' || c === 'TV-MA') return 18
   return null
+}
+
+// Copies of `unsafeIds` and the familySafe curated channels in
+// fetcher/config.json, which the catalogue doesn't carry. catalog.test.js
+// fails when they drift apart.
+export const UNSAFE_IDS = new Set(['tmdb:tv:39340']) // 2 Broke Girls, "U" on TMDB
+export const SAFE_CHANNELS = new Set(['Dude Perfect'])
+
+const RISKY_GENRES = new Set(['Crime', 'Thriller', 'Horror', 'War', 'War & Politics', 'Mystery'])
+// Animation alone is not here: plenty of anime is for adults.
+const KID_GENRES = new Set(['Family', 'Kids'])
+const hasGenre = (item, set) => (item.genres ?? []).some((g) => set.has(g))
+
+// The strictest age known from the Indian and US certificates, or null.
+function strictestAge(item) {
+  const ages = [certAge(item.cert), certAge(item.certUS)].filter((a) => a !== null)
+  return ages.length ? Math.max(...ages) : null
+}
+
+// Family-safe means proven safe, not merely "not proven unsafe" (ADR 0001).
+// The same rule as familySafe in fetcher/internal/pipeline/catalog.go; change
+// both together. It is applied again here because a phone can hold an old
+// catalogue: its `safe: false` counts, its `safe: true` isn't enough.
+function isSafe(item) {
+  if (!item.safe || UNSAFE_IDS.has(item.id)) return false
+  if ((item.aspects?.notkids ?? 0) >= 0.1 || (item.aspects?.dark ?? 0) >= 0.2) return false
+  if (item.kind === 'youtube') return SAFE_CHANNELS.has(item.channel)
+  const risky = hasGenre(item, RISKY_GENRES)
+  const kid = hasGenre(item, KID_GENRES)
+  const age = strictestAge(item)
+  if (age === null) return kid && !risky
+  if (age >= 16) return false
+  // TMDB's Indian "U" on TV is unreliable: True Detective has one.
+  if (item.kind === 'tv' && age <= 7 && risky && !kid) return false
+  return true
+}
+
+function suitsAudience(item, settings, who) {
+  const id = whoId(who)
+  // Setup's "Family-safe only" is a hard limit, whoever is watching.
+  if (id === '18') return !settings.familySafe || isSafe(item)
+  if (!isSafe(item)) return false
+  if (id === '13') return true
+  // Whole gang: safe, and nothing grim or for older kids either.
+  if ((item.aspects?.dark ?? 0) >= 0.1) return false
+  if (hasGenre(item, RISKY_GENRES) && !hasGenre(item, KID_GENRES)) return false
+  const age = strictestAge(item)
+  return age === null || age <= 7
 }
 
 export const DEFAULT_WEIGHTS = { q: 0.3, r: 0.25, p: 0.2, g: 0.15, f: 0.1 }
@@ -137,14 +185,7 @@ function allowed(item, settings, who) {
   const platforms = new Set(settings.platforms)
   if (!item.providers.some((p) => platforms.has(p))) return false
   if (settings.otherLanguages === false && isSubtitled(item, settings)) return false
-  // Setup's "Family-safe only" is a hard limit, whatever rating is chosen.
-  if (settings.familySafe && !item.safe) return false
-  const max = WHO.find((w) => w.id === whoId(who)).max
-  if (max === Infinity) return true
-  const age = certAge(item.cert)
-  if (age === null) return item.safe // unrated: trust the family-safe check
-  // U also respects what viewers said (e.g. "not for kids").
-  return age <= max && (max >= 13 || item.safe)
+  return suitsAudience(item, settings, who)
 }
 
 /**
@@ -212,7 +253,7 @@ export function pick(catalog, store, ask, rng = Math.random, keep = null) {
   if (keep) {
     picks = [...keep]
   } else {
-    const cont = continuePick(store, byId, slot)
+    const cont = continuePick(store, byId, slot, ask.who)
     if (cont) picks.push(cont)
   }
   return { picks: diversify(pool, picks, 3, rng), poolSize: pool.length, moodMatched }
@@ -331,12 +372,12 @@ function diversify(pool, chosen, n, rng) {
 
 // A series the family started and liked comes back as "continue" (it is in
 // the watched set, which is exactly why it gets its own path).
-function continuePick(store, byId, slot) {
+function continuePick(store, byId, slot, who) {
   const last = [...(store.history ?? [])].reverse().find((h) => h.status === 'picked' && h.ep)
   if (!last || last.feedback === 'disliked' || last.feedback === 'unfinished') return null
   if (Date.now() - last.at > 21 * 864e5) return null
   const item = byId.get(last.id)
-  if (!item || item.kind !== 'tv') return null
+  if (!item || item.kind !== 'tv' || !suitsAudience(item, store.settings, who)) return null
   const f = fit(item, slot)
   if (!f.episodes) return null
   const from = last.ep.to + 1

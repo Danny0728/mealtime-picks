@@ -1,6 +1,7 @@
 {
   "region": "IN",
   "languages": ["mr", "hi", "en"],
+  "unsafeIds": ["tmdb:tv:39340"],
   "budgets": {
     "tmdbPoolPagesPerLanguage": 10,
     "worldPoolPages": 10,

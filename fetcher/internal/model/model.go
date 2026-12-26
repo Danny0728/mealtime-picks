@@ -1,6 +1,8 @@
 // Package model holds the types shared across sources and the engine.
 package model
 
+import "strings"
+
 // Title is anything the app can suggest: a movie, a series or a YouTube video.
 type Title struct {
 	ID            string   `json:"id"`   // "tmdb:movie:123", "tmdb:tv:456", "yt:VIDEOID"
@@ -20,7 +22,8 @@ type Title struct {
 	Popularity    float64  `json:"popularity,omitempty"`
 	Providers     []string `json:"providers,omitempty"` // normalized slugs available in region
 	Certification string   `json:"cert,omitempty"`
-	Cast          []string `json:"cast,omitempty"` // top billed, at most 3
+	CertUS        string   `json:"certUS,omitempty"` // strictest US rating with a known age
+	Cast          []string `json:"cast,omitempty"`   // top billed, at most 3
 	Adult         bool     `json:"adult,omitempty"`
 	Poster        string   `json:"poster,omitempty"`
 	Link          string   `json:"link,omitempty"`
@@ -69,4 +72,24 @@ type Mention struct {
 	Stance   float64  `json:"st"` // -1..1
 	Aspects  []string `json:"as,omitempty"`
 	At       int64    `json:"at"`
+}
+
+// CertAge is a certificate's minimum age: CBFC (U, U/A 7+, U/A 13+, U/A 16+,
+// A) plus the US ratings. False when there isn't one we know. The picker's
+// certAge (web/src/lib/picker.js) uses the same table.
+func CertAge(cert string) (int, bool) {
+	c := strings.ToUpper(strings.Join(strings.Fields(cert), ""))
+	switch strings.ReplaceAll(c, "/", "") {
+	case "U", "G", "TV-Y", "TV-G":
+		return 0, true
+	case "UA7+", "PG", "TV-Y7", "TV-PG":
+		return 7, true
+	case "UA", "UA13+", "PG-13", "TV-14":
+		return 13, true
+	case "UA16+":
+		return 16, true
+	case "A", "S", "18+", "R", "NC-17", "TV-MA":
+		return 18, true
+	}
+	return 0, false
 }

@@ -59,7 +59,7 @@ func main() {
 	if err := st.Save(*statePath); err != nil {
 		lg.Fatalf("save state: %v", err)
 	}
-	cat := pipeline.BuildCatalog(st, stats, cfg.Region, time.Now(), cfg.YouTube.MinDurationMin, cfg.YouTube.MaxDurationMin)
+	cat := pipeline.BuildCatalog(st, stats, cfg.Region, time.Now(), cfg.YouTube.MinDurationMin, cfg.YouTube.MaxDurationMin, cfg.UnsafeIDs)
 	if len(cat.Items) == 0 {
 		// Never replace a working catalog with an empty one (e.g. missing keys).
 		lg.Printf("catalog would be empty; keeping the existing %s", *outPath)

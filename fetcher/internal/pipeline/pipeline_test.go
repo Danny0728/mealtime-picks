@@ -55,7 +55,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 	p.ingest(bad, cs)
 
-	cat := BuildCatalog(st, p.stats, "IN", p.Now, 8, 90)
+	cat := BuildCatalog(st, p.stats, "IN", p.Now, 8, 90, nil)
 	byID := map[string]Item{}
 	for _, it := range cat.Items {
 		byID[it.ID] = it
@@ -105,7 +105,7 @@ func TestPoolsReachBeyondHomeLanguages(t *testing.T) {
 func TestCatalogCarriesPlatformLogos(t *testing.T) {
 	_, st := world(t)
 	st.PlatformLogos = map[string]string{"netflix": "https://image.tmdb.org/t/p/w92/n.jpg"}
-	cat := BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90)
+	cat := BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil)
 	if cat.PlatformLogos["netflix"] != "https://image.tmdb.org/t/p/w92/n.jpg" {
 		t.Errorf("catalog should carry the platform logos, got %v", cat.PlatformLogos)
 	}
@@ -120,7 +120,7 @@ func TestAnimeGetsTheAnimeMood(t *testing.T) {
 	k.Lang = "ko"
 	st.Upsert(k)
 
-	cat := BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90)
+	cat := BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil)
 	byID := map[string]Item{}
 	for _, it := range cat.Items {
 		byID[it.ID] = it
@@ -142,7 +142,7 @@ func TestCatalogCarriesCardDetails(t *testing.T) {
 	st.Titles["tmdb:tv:3"].Title.VoteCount = 12 // too few votes to show a rating
 	st.Upsert(model.Title{ID: "yt:abc", Kind: "youtube", Name: "Stand-up set", Runtime: 20, Overview: "Links: http://…", Channel: "Comic", ViewCount: 900000, LikeCount: 40000, Providers: []string{"youtube"}})
 
-	cat := BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90)
+	cat := BuildCatalog(st, Stats{}, "IN", time.Unix(1_790_000_000, 0), 8, 90, nil)
 	byID := map[string]Item{}
 	for _, it := range cat.Items {
 		byID[it.ID] = it

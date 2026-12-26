@@ -53,6 +53,8 @@ type Config struct {
 	SeedQueries      []string  `json:"seedQueries"`
 	YouTube          YouTube   `json:"youtube"`
 	Instagram        Instagram `json:"instagram"`
+	// Titles that are never family-safe, whatever their certificate says.
+	UnsafeIDs []string `json:"unsafeIds"`
 }
 
 // Secrets come from environment variables (GitHub Actions secrets).

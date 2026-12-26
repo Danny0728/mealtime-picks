@@ -36,6 +36,7 @@ type Item struct {
 	Rating    float64            `json:"rating,omitempty"` // TMDB average, only with enough votes
 	Votes     int                `json:"votes,omitempty"`
 	Cert      string             `json:"cert,omitempty"`
+	CertUS    string             `json:"certUS,omitempty"`
 	Cast      []string           `json:"cast,omitempty"`
 	Views     int64              `json:"views,omitempty"` // YouTube
 	Safe      bool               `json:"safe"`
@@ -66,11 +67,18 @@ const maxItems = 3000
 // A TMDB average from fewer votes than this is too noisy to show.
 const minRatingVotes = 20
 
-var unsafeCerts = map[string]bool{"A": true, "S": true, "UA 16+": true, "18+": true, "R": true, "NC-17": true, "TV-MA": true}
-var riskyGenres = map[string]bool{"Horror": true, "Crime": true, "War": true, "Thriller": true}
+var riskyGenres = map[string]bool{"Crime": true, "Thriller": true, "Horror": true, "War": true, "War & Politics": true, "Mystery": true}
+
+// Animation alone is not here: plenty of anime is for adults.
+var kidGenres = map[string]bool{"Family": true, "Kids": true}
 
 // BuildCatalog scores every title and writes the app's catalog.
-func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, ytMin, ytMax int) Catalog {
+// Titles in unsafeIDs are never marked family-safe.
+func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, ytMin, ytMax int, unsafeIDs []string) Catalog {
+	unsafe := map[string]bool{}
+	for _, id := range unsafeIDs {
+		unsafe[id] = true
+	}
 	type scored struct {
 		ts  *state.TitleState
 		sig score.Signals
@@ -184,7 +192,7 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 			// YouTube descriptions are mostly links and plugs; the title says enough.
 			it.Views = t.ViewCount
 		} else {
-			it.Overview, it.Cert, it.Cast = trimOverview(t.Overview, 300), t.Certification, t.Cast
+			it.Overview, it.Cert, it.CertUS, it.Cast = trimOverview(t.Overview, 300), t.Certification, t.CertUS, t.Cast
 			if t.VoteCount >= minRatingVotes {
 				it.Rating, it.Votes = math.Round(t.VoteAverage*10)/10, t.VoteCount
 			}
@@ -197,7 +205,7 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 				it.Moods[m] = math.Max(it.Moods[m], 0.8)
 			}
 		}
-		it.Safe = familySafe(k.ts, k.sig)
+		it.Safe = familySafe(t, k.sig, unsafe)
 		for _, n := range neigh[t.ID] {
 			it.Similar = append(it.Similar, n.ID)
 		}
@@ -218,30 +226,45 @@ func youtubeQuality(ts *state.TitleState, sig score.Signals) float64 {
 	return 0.55*engagement + 0.45*crowd
 }
 
-// familySafe is conservative: anything certified adult, flagged by viewers
-// as not for kids, or dark and unrated, is left out of family mode.
-func familySafe(ts *state.TitleState, sig score.Signals) bool {
-	t := ts.Title
-	if t.Adult {
-		return false
-	}
-	if sig.Aspects["notkids"] >= 0.1 || sig.Aspects["dark"] >= 0.3 {
+// familySafe means proven safe, not merely "not proven unsafe" (ADR 0001).
+// The picker applies the same rule (isSafe in web/src/lib/picker.js); change
+// both together.
+func familySafe(t model.Title, sig score.Signals, unsafeIDs map[string]bool) bool {
+	if t.Adult || unsafeIDs[t.ID] || sig.Aspects["notkids"] >= 0.1 || sig.Aspects["dark"] >= 0.2 {
 		return false
 	}
 	if t.Kind == "youtube" {
-		return t.ChannelSafe || sig.Aspects["family"] >= 0.15
+		return t.ChannelSafe
 	}
-	if unsafeCerts[strings.ToUpper(strings.TrimSpace(t.Certification))] {
+	risky, kid := hasGenre(t, riskyGenres), hasGenre(t, kidGenres)
+	age, known := strictestAge(t)
+	if !known {
+		return kid && !risky
+	}
+	if age >= 16 {
 		return false
 	}
-	if t.Certification == "" {
-		for _, g := range t.Genres {
-			if riskyGenres[g] {
-				return false
-			}
-		}
+	// TMDB's Indian "U" on TV is unreliable: True Detective has one.
+	if t.Kind == "tv" && age <= 7 && risky && !kid {
+		return false
 	}
 	return true
+}
+
+// strictestAge is the higher of the Indian and US ages; false when neither is known.
+func strictestAge(t model.Title) (int, bool) {
+	in, okIN := model.CertAge(t.Certification)
+	us, okUS := model.CertAge(t.CertUS)
+	return max(in, us), okIN || okUS
+}
+
+func hasGenre(t model.Title, set map[string]bool) bool {
+	for _, g := range t.Genres {
+		if set[g] {
+			return true
+		}
+	}
+	return false
 }
 
 // TMDB's genre id for animation, in both the movie and tv lists.
