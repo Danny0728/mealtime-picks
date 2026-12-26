@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MOODS, TIMES, WHO, moodsOf } from '../lib/picker.js'
+import { LEVELS, MOODS, TIMES, levelFor, moodsOf } from '../lib/picker.js'
 import { ALL_PLATFORMS, SEEN_RATINGS } from '../lib/store.js'
 import { Back, Badge, Bookmark, External, IconButton, OpenLink, Poster, Shuffle, spotlightMove } from '../components/ui.jsx'
 import { About, DetailBadges } from '../components/Details.jsx'
@@ -29,7 +29,9 @@ export default function Results({ store, go, results, vault, onPicked, onSeen, o
   const { ask, picks } = results
   const [rating, setRating] = useState(null) // key of the pick asking "How was it?"
   const moods = moodsOf(ask).map((m) => label(MOODS, m)).filter(Boolean).join(' or ')
-  const summary = [label(TIMES, ask.time), moods, label(WHO, ask.who)].filter(Boolean).join(' · ')
+  // With "Family-safe only" on, the picks are Sweet whatever was chosen.
+  const level = LEVELS.find((l) => l.id === levelFor(store.settings, ask.who))
+  const summary = [label(TIMES, ask.time), moods, `${level.label} ${level.emoji}`].filter(Boolean).join(' · ')
   const mine = new Set(store.settings.platforms)
 
   return (

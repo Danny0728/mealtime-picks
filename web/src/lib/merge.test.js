@@ -98,3 +98,10 @@ test('an untouched "Family-safe only" from an older save does not come back thro
   const chosen = { settings: { familySafe: true, familySafeSet: true }, stamps: { settings: 9 } }
   assert.equal(mergeStores(mine, chosen).settings.familySafe, true)
 })
+
+test('a couch choice saved by an older app comes through sync as a spice level', () => {
+  const old = { lastAsk: { time: 'any', moods: [], who: '18' }, stamps: { lastAsk: 9 } }
+  const mine = { lastAsk: { time: 'any', moods: [], who: 'sweet' }, stamps: { lastAsk: 5 } }
+  assert.equal(mergeStores(mine, old).lastAsk.who, 'spicy')
+  assert.equal(mergeStores(old, mine).lastAsk.who, 'spicy')
+})

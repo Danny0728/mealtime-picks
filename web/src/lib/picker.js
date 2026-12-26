@@ -3,6 +3,7 @@
 // feedback has tuned, and choose 3 picks that differ from each other.
 
 import ageTiers from './age_tiers.json' with { type: 'json' }
+import { LEVELS, levelId } from './levels.js'
 
 export const TIMES = [
   { id: '20', label: '20 min', lo: 12, hi: 25, target: 20 },
@@ -23,16 +24,7 @@ export const MOODS = [
   { id: 'anime', label: 'Anime' },
 ]
 
-// Who's watching, in the style of Indian certificates. suitsAudience has the
-// rule for each.
-export const WHO = [
-  { id: 'all', label: 'Whole gang', ages: 'U · any age' },
-  { id: '13', label: 'Teens around', ages: '13+' },
-  { id: '18', label: 'Kids asleep', ages: '18+' },
-]
-// Older saves used who's watching.
-const LEGACY_WHO = { family: 'all', kids: 'all', adults: '18' }
-export const whoId = (who) => LEGACY_WHO[who] ?? (WHO.some((w) => w.id === who) ? who : 'all')
+export { LEVELS, levelId }
 
 // A certificate's minimum age: CBFC (U, U/A 7+, U/A 13+, U/A 16+, A) plus
 // the common US ones TMDB sometimes has. Null when there isn't one we know.
@@ -51,7 +43,7 @@ export function certAge(cert) {
 // fetcher/config.json, and of the tiers in fetcher/age_tiers.json
 // (age_tiers.json here), which the catalogue doesn't carry. catalog.test.js
 // fails when they drift apart.
-export const AGE_TIERS = ageTiers // id -> 'all' | '13' | '18'
+export const AGE_TIERS = ageTiers // id -> 'all' | '13' | '16' | '18'
 export const UNSAFE_IDS = new Set(['tmdb:tv:39340']) // 2 Broke Girls, "U" on TMDB
 export const SAFE_CHANNELS = new Set(['Dude Perfect'])
 
@@ -67,7 +59,7 @@ function strictestAge(item) {
 }
 
 // Ages of the reviewed tiers. A title nobody has reviewed counts as 18.
-const TIER_AGES = { all: 0, 13: 13, 18: 18 }
+const TIER_AGES = { all: 0, 13: 13, 16: 16, 18: 18 }
 
 // The certificate's age, or without a usable one the reviewed tier's.
 function effectiveAge(item) {
@@ -79,12 +71,12 @@ function effectiveAge(item) {
   return TIER_AGES[AGE_TIERS[item.id]] ?? 18
 }
 
-// Blocked for anyone under 18, whatever the age says.
+// Spicy only, whatever the age says.
 const notForKids = (item) => UNSAFE_IDS.has(item.id) || (item.aspects?.notkids ?? 0) >= 0.1
 // YouTube has no certificates or tiers: only the curated channels are for kids.
 const ageFor = (item) => (item.kind !== 'youtube' ? effectiveAge(item) : SAFE_CHANNELS.has(item.channel) ? 0 : 18)
 
-// The Whole-gang rule (ADR 0001, Amendment A), also what "Family-safe only"
+// The Sweet rule (ADR 0001, Amendment A), also what "Family-safe only"
 // applies. The same rule as familySafe in
 // fetcher/internal/pipeline/catalog.go; change both together. It is applied
 // again here because a phone can hold an old catalogue: its `safe: false`
@@ -95,13 +87,21 @@ function isSafe(item) {
   return ageFor(item) <= 7
 }
 
-function suitsAudience(item, settings, who) {
-  const id = whoId(who)
-  // Setup's "Family-safe only" is a parent lock, whoever is watching.
-  if (settings.familySafe || id === 'all') return isSafe(item)
-  if (id === '13') return !notForKids(item) && ageFor(item) <= 13
-  return true
+// The mildest spice level that shows this title (ADR 0001, Amendment B).
+export function levelOf(item) {
+  if (isSafe(item)) return 'sweet'
+  if (notForKids(item)) return 'spicy'
+  const age = ageFor(item)
+  return age <= 13 ? 'tangy' : age <= 16 ? 'masaledar' : 'spicy'
 }
+
+const heat = (id) => LEVELS.findIndex((l) => l.id === id)
+
+// Setup's "Family-safe only" is a parent lock: Sweet, whatever was chosen.
+export const levelFor = (settings, who) => (settings.familySafe ? 'sweet' : levelId(who))
+
+// Levels are cumulative: each one shows everything up to its heat.
+const suitsLevel = (item, settings, who) => heat(levelOf(item)) <= heat(levelFor(settings, who))
 
 export const DEFAULT_WEIGHTS = { q: 0.3, r: 0.25, p: 0.2, g: 0.15, f: 0.1 }
 
@@ -195,7 +195,7 @@ function allowed(item, settings, who) {
   const platforms = new Set(settings.platforms)
   if (!item.providers.some((p) => platforms.has(p))) return false
   if (settings.otherLanguages === false && isSubtitled(item, settings)) return false
-  return suitsAudience(item, settings, who)
+  return suitsLevel(item, settings, who)
 }
 
 /**
@@ -445,7 +445,7 @@ function continuePick(store, byId, slot, who) {
   if (!last || last.feedback === 'disliked' || last.feedback === 'unfinished') return null
   if (Date.now() - last.at > 21 * 864e5) return null
   const item = byId.get(last.id)
-  if (!item || item.kind !== 'tv' || !suitsAudience(item, store.settings, who)) return null
+  if (!item || item.kind !== 'tv' || !suitsLevel(item, store.settings, who)) return null
   const f = fit(item, slot)
   if (!f.episodes) return null
   const from = last.ep.to + 1

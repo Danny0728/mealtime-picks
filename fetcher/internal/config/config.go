@@ -61,7 +61,7 @@ type Config struct {
 	AgeTiers map[string]AgeTier `json:"-"`
 }
 
-// AgeTier is "all" (any age), "13" or "18", with the reason it was chosen.
+// AgeTier is "all" (any age), "13", "16" or "18", with the reason it was chosen.
 type AgeTier struct {
 	Tier   string `json:"tier"`
 	Reason string `json:"reason"`

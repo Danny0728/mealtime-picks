@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MOODS, TIMES, WHO } from '../lib/picker.js'
+import { LEVELS, MOODS, TIMES } from '../lib/picker.js'
 import { wallPosters } from '../lib/wall.js'
 import { ctaState } from '../lib/cta.js'
 import { shouldNudge } from '../lib/nudge.js'
@@ -163,13 +163,13 @@ export default function PickScreen({ store, go, catalog, byId, account, vault, o
         </div>
       </Section>
 
-      <Section title="Who's on the couch?">
-        <div className="flex flex-wrap gap-2">
-          {WHO.map((w) => (
-            <Chip key={w.id} on={ask.who === w.id} onClick={() => set('who', w.id)}>
-              <span className="flex flex-col items-center py-1 leading-tight">
-                <span>{w.label}</span>
-                <span className="text-[11px] font-normal opacity-75">{w.ages}</span>
+      <Section title="How spicy tonight?">
+        <div className="grid grid-cols-2 gap-2">
+          {LEVELS.map((l) => (
+            <Chip key={l.id} on={ask.who === l.id} onClick={() => set('who', l.id)} shape="rounded-2xl px-2">
+              <span className="flex flex-col items-center gap-0.5 py-2 leading-tight">
+                <span>{l.label} <span aria-hidden="true">{l.emoji}</span></span>
+                <span className="text-[11px] font-normal text-balance opacity-75">{l.meaning}</span>
               </span>
             </Chip>
           ))}

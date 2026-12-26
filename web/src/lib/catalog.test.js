@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { pick, AGE_TIERS, SAFE_CHANNELS, UNSAFE_IDS } from './picker.js'
+import { pick, AGE_TIERS, SAFE_CHANNELS, UNSAFE_IDS, LEVELS } from './picker.js'
 
 const { items } = JSON.parse(readFileSync(new URL('../../public/catalog.json', import.meta.url), 'utf8'))
 
@@ -15,34 +15,41 @@ const eligible = (it, who, familySafe = false) => {
 for (const name of ['Afsos', 'True Detective', 'Mr. Robot', 'Law & Order: Special Victims Unit', 'Band of Brothers', '2 Broke Girls']) {
   const found = items.filter((it) => it.name === name)
   // The catalogue is rebuilt daily, so a title may be gone.
-  test(`${name} is never picked for Whole gang`, { skip: found.length === 0 && 'not in this catalogue' }, () => {
-    for (const it of found) assert.equal(eligible(it, 'all'), false)
+  test(`${name} is never picked at Sweet`, { skip: found.length === 0 && 'not in this catalogue' }, () => {
+    for (const it of found) assert.equal(eligible(it, 'sweet'), false)
   })
 }
 
-test('Whole gang still has titles to choose from', (t) => {
-  const count = (who, safe) => {
-    const ok = items.filter((it) => eligible(it, who, safe))
-    const lang = (l) => ok.filter((it) => it.lang === l).length
-    return `${ok.length} (hi ${lang('hi')}, en ${lang('en')}, mr ${lang('mr')})`
-  }
-  t.diagnostic(`eligible of ${items.length}: Whole gang ${count('all')}; Teens ${count('13')}; Kids asleep ${count('18')}`)
-  assert.ok(items.some((it) => eligible(it, 'all')))
+const afsos = items.filter((it) => it.name === 'Afsos')
+test('Afsos is not in Sweet or Tangy', { skip: afsos.length === 0 && 'not in this catalogue' }, () => {
+  for (const it of afsos) assert.deepEqual([eligible(it, 'sweet'), eligible(it, 'tangy')], [false, false])
 })
 
-test('every film and series can be watched in some mode', () => {
-  const lost = items.filter((it) => it.kind !== 'youtube' && !['all', '13', '18'].some((who) => eligible(it, who)))
-  assert.deepEqual(lost.map((it) => it.name), [])
+test('every title is reachable at Spicy', () => {
+  assert.deepEqual(items.filter((it) => !eligible(it, 'spicy')).map((it) => it.name), [])
+})
+
+test('each level holds everything in the milder ones and adds to it', (t) => {
+  const at = LEVELS.map((l) => items.filter((it) => eligible(it, l.id)))
+  t.diagnostic(`eligible of ${items.length}: ${LEVELS.map((l, i) => `${l.label} ${at[i].length}`).join('; ')}`)
+  for (let i = 1; i < at.length; i++) {
+    const here = new Set(at[i])
+    assert.deepEqual(at[i - 1].filter((it) => !here.has(it)).map((it) => it.name), [])
+    assert.ok(at[i].length > at[i - 1].length, `${LEVELS[i].label} adds nothing`)
+  }
+  assert.ok(at[0].length > 0)
 })
 
 const unrated = items.filter((it) => it.kind !== 'youtube' && !it.cert && !it.certUS)
 
-test('a reviewed any-age title without a certificate is in Whole gang', () => {
-  assert.ok(unrated.some((it) => AGE_TIERS[it.id] === 'all' && eligible(it, 'all')))
+test('a reviewed any-age title without a certificate is in Sweet', () => {
+  assert.ok(unrated.some((it) => AGE_TIERS[it.id] === 'all' && eligible(it, 'sweet')))
 })
 
-test('unrated titles stay out of Whole gang unless reviewed as any age', () => {
-  assert.deepEqual(unrated.filter((it) => AGE_TIERS[it.id] !== 'all' && eligible(it, 'all')).map((it) => it.name), [])
+test('unrated titles stay out of each level milder than their reviewed tier', () => {
+  for (const [level, tiers] of [['sweet', ['all']], ['tangy', ['all', '13']], ['masaledar', ['all', '13', '16']]]) {
+    assert.deepEqual(unrated.filter((it) => !tiers.includes(AGE_TIERS[it.id]) && eligible(it, level)).map((it) => it.name), [], level)
+  }
 })
 
 test('the picker and fetcher/age_tiers.json agree on every tier', () => {

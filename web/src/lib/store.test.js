@@ -18,16 +18,25 @@ test('a new household starts with any length', () => {
   assert.equal(normalize({}).lastAsk.time, 'any')
 })
 
-test('old "who\'s watching" choices become age ratings', () => {
-  assert.equal(normalize({ lastAsk: { who: 'family' } }).lastAsk.who, 'all')
-  assert.equal(normalize({ lastAsk: { who: 'kids' } }).lastAsk.who, 'all')
-  assert.equal(normalize({ lastAsk: { who: 'adults' } }).lastAsk.who, '18')
-  assert.equal(normalize({ lastAsk: { who: '13' } }).lastAsk.who, '13')
-  assert.equal(normalize({}).lastAsk.who, 'all')
+test('saved couch choices become spice levels', () => {
+  const level = (who) => normalize({ lastAsk: { who } }).lastAsk.who
+  assert.equal(level('all'), 'sweet')
+  assert.equal(level('13'), 'tangy')
+  assert.equal(level('18'), 'spicy')
+  // Older still: who's watching.
+  assert.equal(level('family'), 'sweet')
+  assert.equal(level('kids'), 'sweet')
+  assert.equal(level('adults'), 'spicy')
+})
+
+test('a saved spice level stays; a new or unknown one is Sweet', () => {
+  for (const who of ['sweet', 'tangy', 'masaledar', 'spicy']) assert.equal(normalize({ lastAsk: { who } }).lastAsk.who, who)
+  assert.equal(normalize({}).lastAsk.who, 'sweet')
+  assert.equal(normalize({ lastAsk: { who: 'nonsense' } }).lastAsk.who, 'sweet')
 })
 
 test('a single saved mood becomes a list of moods', () => {
-  assert.deepEqual(normalize({ lastAsk: { time: '30', mood: 'funny', who: 'kids' } }).lastAsk, { time: '30', moods: ['funny'], who: 'all' })
+  assert.deepEqual(normalize({ lastAsk: { time: '30', mood: 'funny', who: 'kids' } }).lastAsk, { time: '30', moods: ['funny'], who: 'sweet' })
   assert.deepEqual(normalize({ lastAsk: { time: '30', mood: null, who: 'kids' } }).lastAsk.moods, [])
   assert.deepEqual(normalize({ lastAsk: { moods: ['funny', 'docu'] } }).lastAsk.moods, ['funny', 'docu'])
 })

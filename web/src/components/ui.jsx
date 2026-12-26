@@ -29,7 +29,8 @@ export function spotlightMove(e) {
   e.currentTarget.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`)
 }
 
-export function Chip({ on, onClick, children }) {
+// `shape`: the corner rounding and padding, for chips with more than a word.
+export function Chip({ on, onClick, shape = 'rounded-full px-4', children }) {
   // Selecting a chip pops it with a soft ripple, but only when tapped:
   // chips already selected when a screen opens stay still. (Held in state:
   // a class added straight to the element is wiped by React's next render.)
@@ -44,7 +45,7 @@ export function Chip({ on, onClick, children }) {
       aria-pressed={on}
       onClick={tap}
       onAnimationEnd={(e) => { if (e.target === e.currentTarget && e.animationName === 'chip-pop') setPopping(false) }}
-      className={`relative inline-flex min-h-11 items-center justify-center rounded-full border px-4 text-[15px] font-medium transition-[background-color,border-color,color] duration-200 ${
+      className={`relative inline-flex min-h-11 items-center justify-center border ${shape} text-[15px] font-medium transition-[background-color,border-color,color] duration-200 ${
         on ? 'border-sel bg-sel font-semibold text-sel-ink' : 'border-line bg-card text-soft hover:border-gold hover:text-ink'
       } ${popping ? 'chip-pop' : ''}`}
     >

@@ -10,11 +10,11 @@ import (
 	"mealtime/fetcher/internal/state"
 )
 
-// `safe` is the Whole-gang rule of ADR 0001 with Amendment A.
+// `safe` is the Sweet rule of ADR 0001 with Amendment A.
 func TestFamilySafe(t *testing.T) {
 	const blocked = "tmdb:tv:39340"
 	tiers := map[string]config.AgeTier{
-		"all": {Tier: "all"}, "teen": {Tier: "13"}, "adult": {Tier: "18"},
+		"all": {Tier: "all"}, "teen": {Tier: "13"}, "older": {Tier: "16"}, "adult": {Tier: "18"},
 	}
 	dark := func(v float64) map[string]float64 { return map[string]float64{"dark": v} }
 	movie := func(cert string, genres ...string) model.Title {
@@ -45,6 +45,7 @@ func TestFamilySafe(t *testing.T) {
 		{"unrated, tier all", listed("all", tv("", "Comedy")), nil, true},
 		{"unknown cert, tier all", listed("all", movie("NR", "Comedy")), nil, true},
 		{"unrated, tier 13", listed("teen", movie("", "Family")), nil, false},
+		{"unrated, tier 16", listed("older", movie("", "Comedy")), nil, false},
 		{"unrated, tier 18", listed("adult", movie("", "Comedy")), nil, false},
 		{"unrated, unlisted, even a family film", movie("", "Family"), nil, false},
 		{"a cert wins over the tier", listed("all", movie("A")), nil, false},
@@ -79,8 +80,18 @@ func TestShippedAgeTiers(t *testing.T) {
 		t.Fatal("age_tiers.json is empty")
 	}
 	for id, tier := range cfg.AgeTiers {
-		if (tier.Tier != "all" && tier.Tier != "13" && tier.Tier != "18") || tier.Reason == "" {
+		if (tier.Tier != "all" && tier.Tier != "13" && tier.Tier != "16" && tier.Tier != "18") || tier.Reason == "" {
 			t.Errorf("%s: tier %q, reason %q", id, tier.Tier, tier.Reason)
+		}
+	}
+}
+
+// Without a usable certificate the reviewed tier gives the age, else 18.
+func TestEffectiveAgeFromTier(t *testing.T) {
+	for tier, want := range map[string]int{"all": 0, "13": 13, "16": 16, "18": 18, "": 18} {
+		tiers := map[string]config.AgeTier{"x": {Tier: tier}}
+		if got := effectiveAge(model.Title{ID: "x"}, tiers); got != want {
+			t.Errorf("tier %q: age %d, want %d", tier, got, want)
 		}
 	}
 }

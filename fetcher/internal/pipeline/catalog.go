@@ -249,7 +249,7 @@ func youtubeQuality(ts *state.TitleState, sig score.Signals) float64 {
 	return 0.55*engagement + 0.45*crowd
 }
 
-// familySafe is the Whole-gang rule (ADR 0001, Amendment A): nothing grim or
+// familySafe is the Sweet rule (ADR 0001, Amendment A): nothing grim or
 // risky, and for age 7 at most, or reviewed as tier "all". The picker applies
 // the same rule (isSafe in web/src/lib/picker.js); change both together.
 func familySafe(t model.Title, sig score.Signals, unsafeIDs map[string]bool, tiers map[string]config.AgeTier) bool {
@@ -266,7 +266,7 @@ func familySafe(t model.Title, sig score.Signals, unsafeIDs map[string]bool, tie
 }
 
 // Ages of the reviewed tiers. A title nobody has reviewed counts as 18.
-var tierAges = map[string]int{"all": 0, "13": 13, "18": 18}
+var tierAges = map[string]int{"all": 0, "13": 13, "16": 16, "18": 18}
 
 // effectiveAge is the certificate's age, or without a usable one the tier's.
 func effectiveAge(t model.Title, tiers map[string]config.AgeTier) int {

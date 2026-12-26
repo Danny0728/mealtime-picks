@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pick, fit, timeById, updateWeights, certAge, DEFAULT_WEIGHTS, AGE_TIERS } from './picker.js'
+import { pick, fit, timeById, updateWeights, certAge, DEFAULT_WEIGHTS, AGE_TIERS, LEVELS, levelOf } from './picker.js'
 
 const item = (id, o) => ({
   id, kind: 'movie', name: id, lang: 'hi', providers: ['netflix'], safe: true,
@@ -29,7 +29,7 @@ test('filters platforms, language, safety and already-seen', () => {
   ] }
   const s = store({ seen: ['seen'] })
   s.settings.otherLanguages = false
-  const { picks } = pick(cat, s, { time: '45', mood: null, who: 'family' }, seq(0.9))
+  const { picks } = pick(cat, s, { time: '45', mood: null, who: 'sweet' }, seq(0.9))
   assert.deepEqual(picks.map((p) => p.items[0].id), ['ok'])
 })
 
@@ -37,13 +37,13 @@ test('vault titles get a small boost and say so, but still obey filters', () => 
   const cat = { items: [item('vaulted', { q: 0.5, genres: ['Drama'] }), item('other', { q: 0.55, genres: ['Comedy'] }), item('tamil', { lang: 'ta', q: 0.5 })] }
   const s = store({ vault: ['vaulted', 'tamil'] })
   s.settings.otherLanguages = false
-  const { picks } = pick(cat, s, { time: 'any', moods: [], who: '18' }, seq(0.9))
+  const { picks } = pick(cat, s, { time: 'any', moods: [], who: 'spicy' }, seq(0.9))
   assert.equal(picks[0].items[0].id, 'vaulted')
   assert.match(picks[0].reason, /From the Vault/)
   assert.ok(!picks.some((p) => p.items[0].id === 'tamil'), 'a vault title still respects the language filter')
 })
 
-const reasonOf = (o) => pick({ items: [item('x', o)] }, store(), { time: 'any', moods: [], who: '18' }, seq(0.9)).picks[0].reason
+const reasonOf = (o) => pick({ items: [item('x', o)] }, store(), { time: 'any', moods: [], who: 'spicy' }, seq(0.9)).picks[0].reason
 
 test('hidden gem label: the catalogue says hidden and 3 threads agree', () => {
   assert.equal(reasonOf({ hidden: true, gem: 0.1, threads: 3 }), 'A hidden gem: recommended in 3 threads, but not widely seen.')
@@ -66,90 +66,90 @@ test('certificates read as ages', () => {
   assert.equal(certAge('weird'), null)
 })
 
-test('age rating chips: U, 13+, 18+', () => {
-  const cat = { items: [
-    item('u', { cert: 'U' }),
-    item('ua13', { cert: 'UA 13+' }),
-    item('ua16', { cert: 'UA 16+', safe: false }),
-    item('a', { cert: 'A', safe: false }),
-    item('unrated-family', { cert: undefined, safe: false, genres: ['Family'] }),
-    item('unrated-drama', { cert: undefined, safe: false, genres: ['Drama'] }),
-  ] }
-  // Each title on its own: can it be picked at this rating?
-  const allowedIds = (who, familySafe = false) => {
-    const s = store()
-    s.settings.familySafe = familySafe
-    return cat.items
-      .filter((it) => pick({ items: [it] }, s, { time: 'any', moods: [], who }, seq(0.9)).picks.length > 0)
-      .map((it) => it.id)
-  }
-  assert.deepEqual(allowedIds('all'), ['u'])
-  assert.deepEqual(allowedIds('13'), ['u', 'ua13'])
-  // Nothing is dropped: an unreviewed unrated title is there once the kids sleep.
-  assert.deepEqual(allowedIds('18'), cat.items.map((it) => it.id))
-  // "Family-safe only" in Setup is the Whole-gang rule, whoever is watching.
-  for (const who of ['all', '13', '18']) assert.deepEqual(allowedIds(who, true), ['u'])
+// Can this one title be picked at this level?
+const can = (o, who, familySafe = false) => {
+  const s = store()
+  s.settings.familySafe = familySafe
+  return pick({ items: [item('x', o)] }, s, { time: 'any', moods: [], who }, seq(0.9)).picks.length > 0
+}
+
+test('four spice levels, mildest first', () => {
+  assert.deepEqual(
+    LEVELS.map((l) => [l.id, l.label, l.emoji, l.meaning]),
+    [
+      ['sweet', 'Sweet', '🍯', 'Friendship, family, feel-good'],
+      ['tangy', 'Tangy', '🍋', 'Crushes, first love, light drama'],
+      ['masaledar', 'Masaledar', '🌶️', 'Darker themes, tension, kissing at most'],
+      ['spicy', 'Spicy', '🔥', 'Adult themes and scenes'],
+    ],
+  )
 })
 
-// ADR 0001 with Amendment A. Every item says `safe: true`, as an old cached
-// catalogue would, so a rejection here is the picker's own. The Whole-gang
-// column has the same cases as the fetcher's TestFamilySafe.
+// ADR 0001 with Amendments A and B: the mildest level each title shows at.
+// Every item says `safe: true`, as an old cached catalogue would, so a
+// rejection here is the picker's own. The Sweet cases match the fetcher's
+// TestFamilySafe.
 const tv = (o) => ({ kind: 'tv', epMin: 30, ...o })
 const yt = (o) => ({ kind: 'youtube', providers: ['youtube'], genres: undefined, ...o })
 const tiered = (tier) => Object.keys(AGE_TIERS).find((id) => AGE_TIERS[id] === tier)
-for (const [name, o, gang, teens] of [
-  ['Afsos-like: tv, no cert, unlisted, a bit dark', tv({ genres: ['Drama', 'Comedy'], aspects: { dark: 0.13 } }), false, false],
-  ['U/A 16+', { cert: 'U/A 16+' }, false, false],
-  ['A', { cert: 'A' }, false, false],
-  ['UA with a trailing space', { cert: 'UA ' }, false, true],
-  ['U/A 13+', { cert: 'U/A 13+' }, false, true],
-  ['U/A 7+', { cert: 'U/A 7+' }, true, true],
-  ['U tv crime', tv({ cert: 'U', genres: ['Crime'] }), false, false],
-  ['U tv war & politics', tv({ cert: 'U', genres: ['War & Politics'] }), false, false],
-  ['U tv mystery for kids', tv({ cert: 'U', genres: ['Mystery', 'Kids'] }), true, true],
-  ['U tv comedy', tv({ cert: 'U' }), true, true],
-  ['U film crime', { cert: 'U', genres: ['Crime'] }, false, true],
-  ['U film crime for families', { cert: 'U', genres: ['Crime', 'Family'] }, true, true],
-  ['unrated and unlisted, even a family film', { genres: ['Family'] }, false, false],
-  ['unrated and unlisted, no genres', { genres: undefined }, false, false],
-  ['unrated, tier all', tv({ id: tiered('all') }), true, true],
-  ['unknown cert, tier all', { id: tiered('all'), cert: 'NR' }, true, true],
-  ['unrated, tier 13', { id: tiered('13') }, false, true],
-  ['unrated, tier 18', { id: tiered('18') }, false, false],
-  ['a cert wins over the tier', { id: tiered('all'), cert: 'A' }, false, false],
-  ['tier all but risky', { id: tiered('all'), genres: ['Thriller'] }, false, true],
-  ['tier all but a bit dark', { id: tiered('all'), aspects: { dark: 0.13 } }, false, true],
-  ['U in India, TV-14 in the US', tv({ cert: 'U', certUS: 'TV-14' }), false, true],
-  ['U in India, TV-MA in the US', tv({ cert: 'U', certUS: 'TV-MA' }), false, false],
-  ['only a US rating', { certUS: 'PG' }, true, true],
-  ['U but a bit dark', { cert: 'U', aspects: { dark: 0.1 } }, false, true],
-  ['U but not for kids', { cert: 'U', aspects: { notkids: 0.1 } }, false, false],
-  ['blocked id', tv({ id: 'tmdb:tv:39340', cert: 'U' }), false, false],
-  ['youtube, family talk but not curated', yt({ channel: 'Giant Pictures', aspects: { family: 0.3 } }), false, false],
-  ['youtube, curated', yt({ channel: 'Dude Perfect' }), true, true],
+for (const [name, o, level] of [
+  ['U', { cert: 'U' }, 'sweet'],
+  ['U/A 7+', { cert: 'U/A 7+' }, 'sweet'],
+  ['U/A 13+', { cert: 'U/A 13+' }, 'tangy'],
+  ['UA with a trailing space', { cert: 'UA ' }, 'tangy'],
+  ['U/A 16+', { cert: 'U/A 16+' }, 'masaledar'],
+  ['A', { cert: 'A' }, 'spicy'],
+  ['US G', { certUS: 'G' }, 'sweet'],
+  ['US PG', { certUS: 'PG' }, 'sweet'],
+  ['US TV-Y', tv({ certUS: 'TV-Y' }), 'sweet'],
+  ['US TV-G', tv({ certUS: 'TV-G' }), 'sweet'],
+  ['US TV-PG', tv({ certUS: 'TV-PG' }), 'sweet'],
+  ['US PG-13', { certUS: 'PG-13' }, 'tangy'],
+  ['US TV-14', tv({ certUS: 'TV-14' }), 'tangy'],
+  ['US R', { certUS: 'R' }, 'spicy'],
+  ['US NC-17', { certUS: 'NC-17' }, 'spicy'],
+  ['US TV-MA', tv({ certUS: 'TV-MA' }), 'spicy'],
+  ['Afsos-like: tv, no cert, unlisted, a bit dark', tv({ genres: ['Drama', 'Comedy'], aspects: { dark: 0.13 } }), 'spicy'],
+  ['U tv crime', tv({ cert: 'U', genres: ['Crime'] }), 'spicy'],
+  ['U tv war & politics', tv({ cert: 'U', genres: ['War & Politics'] }), 'spicy'],
+  ['U tv mystery for kids', tv({ cert: 'U', genres: ['Mystery', 'Kids'] }), 'sweet'],
+  ['U tv comedy', tv({ cert: 'U' }), 'sweet'],
+  ['U film crime', { cert: 'U', genres: ['Crime'] }, 'tangy'],
+  ['U film crime for families', { cert: 'U', genres: ['Crime', 'Family'] }, 'sweet'],
+  ['unrated and unlisted, even a family film', { genres: ['Family'] }, 'spicy'],
+  ['unrated and unlisted, no genres', { genres: undefined }, 'spicy'],
+  ['unrated, tier all', tv({ id: tiered('all') }), 'sweet'],
+  ['unknown cert, tier all', { id: tiered('all'), cert: 'NR' }, 'sweet'],
+  ['unrated, tier 13', { id: tiered('13') }, 'tangy'],
+  ['unrated, tier 16', { id: tiered('16') }, 'masaledar'],
+  ['unrated, tier 18', { id: tiered('18') }, 'spicy'],
+  ['a cert wins over the tier', { id: tiered('all'), cert: 'A' }, 'spicy'],
+  ['tier all but risky', { id: tiered('all'), genres: ['Thriller'] }, 'tangy'],
+  ['tier all but a bit dark', { id: tiered('all'), aspects: { dark: 0.13 } }, 'tangy'],
+  ['U in India, TV-14 in the US', tv({ cert: 'U', certUS: 'TV-14' }), 'tangy'],
+  ['U in India, TV-MA in the US', tv({ cert: 'U', certUS: 'TV-MA' }), 'spicy'],
+  ['U but a bit dark', { cert: 'U', aspects: { dark: 0.1 } }, 'tangy'],
+  ['U but not for kids', { cert: 'U', aspects: { notkids: 0.1 } }, 'spicy'],
+  ['U/A 16+ but not for kids', { cert: 'U/A 16+', aspects: { notkids: 0.1 } }, 'spicy'],
+  ['blocked id', tv({ id: 'tmdb:tv:39340', cert: 'U' }), 'spicy'],
+  ['youtube, family talk but not curated', yt({ channel: 'Giant Pictures', aspects: { family: 0.3 } }), 'spicy'],
+  ['youtube, curated', yt({ channel: 'Dude Perfect' }), 'sweet'],
 ]) {
-  test(`who can watch: ${name}`, () => {
-    const can = (who, familySafe) => {
-      const s = store()
-      s.settings.familySafe = familySafe
-      return pick({ items: [item('x', o)] }, s, { time: 'any', moods: [], who }, seq(0.9)).picks.length > 0
-    }
-    assert.deepEqual(
-      { gang: can('all', false), teens: can('13', false), asleep: can('18', false), locked: [can('all', true), can('13', true), can('18', true)] },
-      { gang, teens, asleep: true, locked: [gang, gang, gang] },
-    )
+  test(`spice level: ${name} is ${level}`, () => {
+    assert.equal(levelOf(item('x', o)), level)
+    // Cumulative: its own level and every hotter one, none milder.
+    const from = LEVELS.findIndex((l) => l.id === level)
+    assert.deepEqual(LEVELS.map((l) => can(o, l.id)), LEVELS.map((_, i) => i >= from))
+    // "Family-safe only" in Setup is the Sweet rule, whatever level is chosen.
+    assert.deepEqual(LEVELS.map((l) => can(o, l.id, true)), LEVELS.map(() => level === 'sweet'))
   })
 }
 
-test('the catalogue saying unsafe keeps a title out of Whole gang and the lock', () => {
-  const can = (who, familySafe) => {
-    const s = store()
-    s.settings.familySafe = familySafe
-    return pick({ items: [item('x', { cert: 'U', safe: false })] }, s, { time: 'any', moods: [], who }, seq(0.9)).picks.length > 0
-  }
-  assert.equal(can('all', false), false)
-  assert.equal(can('18', true), false)
-  assert.equal(can('13', false), true)
+test('the catalogue saying unsafe keeps a title out of Sweet and the lock', () => {
+  const o = { cert: 'U', safe: false }
+  assert.equal(can(o, 'sweet'), false)
+  assert.equal(can(o, 'spicy', true), false)
+  assert.equal(can(o, 'tangy'), true)
 })
 
 test('a disallowed series is not offered as "continue"', () => {
@@ -161,22 +161,23 @@ test('a disallowed series is not offered as "continue"', () => {
     return pick(cat, s, { time: '45', moods: [], who }, seq(0.9)).picks.some((p) => p.kind === 'continue')
   }
   const kohrra = { cert: 'U/A 16+', genres: ['Crime', 'Drama'] }
-  assert.equal(continues(kohrra, 'all'), false)
-  assert.equal(continues(kohrra, '13'), false)
-  assert.equal(continues(kohrra, '18'), true)
-  assert.equal(continues(kohrra, '18', true), false, '"Family-safe only" holds for continuing too')
-  assert.equal(continues({ cert: 'U' }, 'all'), true)
+  assert.equal(continues(kohrra, 'sweet'), false)
+  assert.equal(continues(kohrra, 'tangy'), false)
+  assert.equal(continues(kohrra, 'masaledar'), true)
+  assert.equal(continues(kohrra, 'spicy'), true)
+  assert.equal(continues(kohrra, 'spicy', true), false, '"Family-safe only" holds for continuing too')
+  assert.equal(continues({ cert: 'U' }, 'sweet'), true)
 })
 
 test('other languages are allowed, but yours win a tie', () => {
   const cat = { items: [item('korean', { lang: 'ko', genres: ['Drama'] }), item('hindi', { genres: ['Comedy'] })] }
-  const { picks } = pick(cat, store(), { time: '45', moods: [], who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, store(), { time: '45', moods: [], who: 'spicy' }, seq(0.9))
   assert.deepEqual(picks.map((p) => p.items[0].id), ['hindi', 'korean'])
 })
 
 test('a standout subtitled title beats an average one in your language', () => {
   const cat = { items: [item('parasite', { lang: 'ko', q: 0.9, gem: 0.9, genres: ['Thriller'] }), item('hindi', { genres: ['Comedy'] })] }
-  const { picks } = pick(cat, store(), { time: '45', moods: [], who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, store(), { time: '45', moods: [], who: 'spicy' }, seq(0.9))
   assert.equal(picks[0].items[0].id, 'parasite')
 })
 
@@ -184,7 +185,7 @@ test('turning other languages off brings back the strict filter', () => {
   const cat = { items: [item('parasite', { lang: 'ko', q: 0.9 }), item('hindi')] }
   const s = store()
   s.settings.otherLanguages = false
-  const { picks } = pick(cat, s, { time: '45', moods: [], who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, s, { time: '45', moods: [], who: 'spicy' }, seq(0.9))
   assert.deepEqual(picks.map((p) => p.items[0].id), ['hindi'])
 })
 
@@ -193,7 +194,7 @@ test('the Anime mood finds anime even though Japanese is not one of your languag
     item('deathnote', { lang: 'ja', moods: { anime: 1 }, genres: ['Animation'] }),
     ...['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((id) => item(id, { moods: { funny: 0.8 } })),
   ] }
-  const { picks } = pick(cat, store(), { time: '45', moods: ['anime'], who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, store(), { time: '45', moods: ['anime'], who: 'spicy' }, seq(0.9))
   assert.equal(picks[0].items[0].id, 'deathnote')
 })
 
@@ -204,7 +205,7 @@ test('three different picks, best first', () => {
     item('c', { q: 0.6, genres: ['Documentary'], moods: { feelgood: 0.3 } }),
     item('d', { q: 0.2 }),
   ] }
-  const { picks } = pick(cat, store(), { time: '45', mood: 'feelgood', who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, store(), { time: '45', mood: 'feelgood', who: 'spicy' }, seq(0.9))
   assert.equal(picks.length, 3)
   assert.equal(picks[0].items[0].id, 'a')
   assert.equal(picks[1].items[0].id, 'c', 'MMR should prefer the different title over the near-duplicate')
@@ -216,7 +217,7 @@ test('several moods mean any of them, not all of them', () => {
     ...['t1', 't2', 't3'].map((id) => item(id, { moods: { thriller: 0.8 }, genres: [id] })),
     ...['d1', 'd2', 'd3'].map((id) => item(id, { moods: { docu: 0.9 }, q: 0.95, genres: [id] })),
   ] }
-  const { picks, moodMatched } = pick(cat, store(), { time: '45', moods: ['funny', 'thriller'], who: 'adults' }, seq(0.9))
+  const { picks, moodMatched } = pick(cat, store(), { time: '45', moods: ['funny', 'thriller'], who: 'spicy' }, seq(0.9))
   assert.equal(picks.length, 3)
   assert.ok(moodMatched)
   const ids = picks.map((p) => p.items[0].id)
@@ -226,7 +227,7 @@ test('several moods mean any of them, not all of them', () => {
 
 test('no moods selected means any mood', () => {
   const cat = { items: [item('a', { moods: {} }), item('b', { moods: { docu: 0.9 } })] }
-  const { picks } = pick(cat, store(), { time: '45', moods: [], who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, store(), { time: '45', moods: [], who: 'spicy' }, seq(0.9))
   assert.equal(picks.length, 2)
 })
 
@@ -236,7 +237,7 @@ test('Any length lets in long films, short videos and series alike, ranked on co
     item('show', { kind: 'tv', epMin: 55, q: 0.6, genres: ['Drama'] }),
     item('clip', { kind: 'youtube', providers: ['youtube'], runtime: 12, q: 0.5, lang: '', genres: ['Comedy'] }),
   ] }
-  const { picks } = pick(cat, store(), { time: 'any', moods: [], who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, store(), { time: 'any', moods: [], who: 'spicy' }, seq(0.9))
   assert.equal(picks.length, 3)
   assert.equal(picks[0].items[0].id, 'epic')
   const show = picks.find((p) => p.items[0].id === 'show')
@@ -247,7 +248,7 @@ test('Any length lets in long films, short videos and series alike, ranked on co
 test('two short videos are combined to fill the time', () => {
   const v = (id, m) => item(id, { kind: 'youtube', providers: ['youtube'], runtime: m, moods: { standup: 0.9 }, lang: '' })
   const cat = { items: [v('y1', 20), v('y2', 22), v('y3', 18)] }
-  const { picks } = pick(cat, store(), { time: '45', mood: 'standup', who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, store(), { time: '45', mood: 'standup', who: 'spicy' }, seq(0.9))
   assert.ok(picks.some((p) => p.kind === 'combo' && p.minutes >= 30 && p.minutes <= 52))
 })
 
@@ -258,7 +259,7 @@ test('liked titles pull similar ones up', () => {
     item('other', { q: 0.5 }),
   ] }
   const s = store({ history: [{ id: 'liked', status: 'picked', feedback: 'liked', at: Date.now() }] })
-  const { picks } = pick(cat, s, { time: '45', mood: null, who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, s, { time: '45', mood: null, who: 'spicy' }, seq(0.9))
   assert.equal(picks[0].items[0].id, 'twin')
   assert.match(picks[0].reason, /which you liked/)
 })
@@ -270,7 +271,7 @@ test('a seen title rated "loved" pulls similar ones up', () => {
     item('other', { q: 0.5 }),
   ] }
   const s = store({ seen: ['watched'], seenRatings: { watched: 'liked' } })
-  const { picks } = pick(cat, s, { time: '45', mood: null, who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, s, { time: '45', mood: null, who: 'spicy' }, seq(0.9))
   assert.ok(!picks.some((p) => p.items[0].id === 'watched'))
   assert.equal(picks[0].items[0].id, 'twin')
   assert.match(picks[0].reason, /Close to watched/)
@@ -282,7 +283,7 @@ test('a seen title rated "ok" only hides it', () => {
     item('twin', { q: 0.4, sim: ['watched'] }),
     item('other', { q: 0.5 }),
   ] }
-  const ask = { time: '45', mood: null, who: 'adults' }
+  const ask = { time: '45', mood: null, who: 'spicy' }
   const plain = pick(cat, store({ seen: ['watched'] }), ask, seq(0.9)).picks
   const ok = pick(cat, store({ seen: ['watched'], seenRatings: { watched: 'ok' } }), ask, seq(0.9)).picks
   assert.deepEqual(ok.map((p) => [p.key, p.score]), plain.map((p) => [p.key, p.score]))
@@ -294,7 +295,7 @@ test('watchlisted titles are not picked but nudge similar ones up', () => {
     item('twin', { q: 0.4, sim: ['saved'] }),
     item('other', { q: 0.5 }),
   ] }
-  const ask = { time: '45', mood: null, who: 'adults' }
+  const ask = { time: '45', mood: null, who: 'spicy' }
   const { picks } = pick(cat, store({ watchlist: [{ id: 'saved', at: 1 }] }), ask, seq(0.9))
   assert.ok(!picks.some((p) => p.items[0].id === 'saved'))
   const twin = picks.find((p) => p.items[0].id === 'twin')
@@ -307,7 +308,7 @@ test('watchlisted titles are not picked but nudge similar ones up', () => {
 
 test('kept picks stay put and the free slot gets a new title', () => {
   const cat = { items: ['a', 'b', 'c', 'd', 'e'].map((id, i) => item(id, { q: 0.9 - i * 0.1, genres: [id] })) }
-  const ask = { time: '45', mood: null, who: 'adults' }
+  const ask = { time: '45', mood: null, who: 'spicy' }
   const first = pick(cat, store(), ask, seq(0.9)).picks
   assert.equal(first.length, 3)
   const shown = first.map((p) => p.key)
@@ -323,7 +324,7 @@ test('kept picks stay put and the free slot gets a new title', () => {
 test('continue a liked series with the next episodes', () => {
   const cat = { items: [item('show', { kind: 'tv', epMin: 22 }), item('x')] }
   const s = store({ history: [{ id: 'show', status: 'picked', feedback: 'liked', at: Date.now(), ep: { from: 1, to: 2 } }] })
-  const { picks } = pick(cat, s, { time: '45', mood: null, who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, s, { time: '45', mood: null, who: 'spicy' }, seq(0.9))
   assert.equal(picks[0].kind, 'continue')
   assert.equal(picks[0].epFrom, 3)
 })
@@ -331,7 +332,7 @@ test('continue a liked series with the next episodes', () => {
 test('with Any length, continuing a series means the next single episode', () => {
   const cat = { items: [item('show', { kind: 'tv', epMin: 22 }), item('x')] }
   const s = store({ history: [{ id: 'show', status: 'picked', feedback: 'liked', at: Date.now(), ep: { from: 1, to: 2 } }] })
-  const { picks } = pick(cat, s, { time: 'any', moods: [], who: 'adults' }, seq(0.9))
+  const { picks } = pick(cat, s, { time: 'any', moods: [], who: 'spicy' }, seq(0.9))
   assert.equal(picks[0].kind, 'continue')
   assert.equal(picks[0].epFrom, 3)
   assert.match(picks[0].reason, /episode 3\./)
@@ -347,7 +348,7 @@ test('weights move toward what a liked pick was good at', () => {
 const ids = (picks) => picks.flatMap((p) => p.items.map((i) => i.id))
 const channels = (picks) => picks.flatMap((p) => p.items.map((i) => i.channel))
 const video = (id, channel, o) => item(id, yt({ channel, genres: [id], ...o }))
-const ask45 = { time: '45', moods: [], who: '18' }
+const ask45 = { time: '45', moods: [], who: 'spicy' }
 // The last slot takes the best title, or explores (first number under 0.35)
 // and lands somewhere different in the ranking.
 const RNGS = [[0.9], [0, 0], [0, 0.3], [0, 0.6], [0, 0.99]]

@@ -19,7 +19,7 @@ Films, series episodes and YouTube specials, picked from what real people keep r
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/phone-home.png" width="260" alt="Home screen: choose the time you have, a mood and who's on the couch" />
+  <img src="docs/screenshots/phone-home.png" width="260" alt="Home screen: choose the time you have, a mood and a spice level" />
   &nbsp;&nbsp;
   <img src="docs/screenshots/phone-picks.png" width="260" alt="Three picks, each with where it streams, ratings, a short description and why it was picked" />
 </p>
@@ -30,13 +30,13 @@ Films, series episodes and YouTube specials, picked from what real people keep r
 
 Dinner's on the table and the remote is in someone's hand. Twenty minutes of scrolling later, the food is cold and you're rewatching the same sitcom.
 
-Mealtime Picks asks three questions (**how long have we got, what are we in the mood for, who's on the couch**), says *Itadakimasu!* and puts three different, good options on the screen. One tap opens it on Netflix, Prime Video, JioHotstar or YouTube.
+Mealtime Picks asks three questions (**how long have we got, what are we in the mood for, how spicy tonight**), says *Itadakimasu!* and puts three different, good options on the screen. One tap opens it on Netflix, Prime Video, JioHotstar or YouTube.
 
 ## ✨ What it does
 
 | | |
 |---|---|
-| 🎯 **Three picks, not three hundred** | Matched to your time, mood and age rating, only from the platforms you have, and deliberately different from each other. |
+| 🎯 **Three picks, not three hundred** | Matched to your time, mood and spice level (Sweet 🍯, Tangy 🍋 13+, Masaledar 🌶️ 16+, Spicy 🔥 18+), only from the platforms you have, and deliberately different from each other. |
 | 💎 **Hidden gems first** | Titles that people on Reddit and YouTube keep recommending but few have rated, so you find *Gullak*, not *Friends* again. |
 | 📺 **Fits the time you have** | 20 minutes gets an episode or two short specials; a series you liked comes back as "continue: episodes 3–4". |
 | 🔒 **The Vault** | The owner's hand-picked must-watches. Everyone can browse them, and Vault titles get a small boost in picks. |
@@ -80,7 +80,7 @@ flowchart LR
 3. **Stance** (`internal/stance`): each mention is classified as recommending or warning against, with negation handling, a thread prior ("most overrated…" vs "recommend me…") and Hinglish/Marathi words written in Latin script. It also records aspects (funny, wholesome, slow, dark, not for kids) that feed moods and family safety.
 4. **Consensus** (`internal/score`): one vote per person per title, weighted by upvotes, community trust and the commenter's track record with your family. Quality is a Wilson lower bound times breadth across threads. The **gem score** weighs that love against how many people have rated the title on TMDB, compared with other titles in its language. Only a title in the less-rated half of its language, with under 1,000 ratings, is called a hidden gem, like *Gullak* (languages with under 20 titles use under 50 ratings instead).
 5. **Similarity and moods** (`internal/similar`): TF-IDF over what people say about each title plus its metadata, combined with co-mentions, into a top-12 neighbour list. Mood chips are scored the same way.
-6. **Picking** (`web/src/lib/picker.js`): on the device, the catalog is filtered to your platforms, languages, age rating, time and what you've seen, scored with weights your feedback tunes, and diversified with MMR. The third slot sometimes explores something new.
+6. **Picking** (`web/src/lib/picker.js`): on the device, the catalog is filtered to your platforms, languages, spice level, time and what you've seen, scored with weights your feedback tunes, and diversified with MMR. The third slot sometimes explores something new.
 
 </details>
 
