@@ -4,7 +4,8 @@
 //	  -feedback ../data/feedback.json -out ../web/public/catalog.json
 //
 // Credentials come from environment variables; each missing one skips its
-// source. With -offline it only rebuilds the catalog from saved state.
+// source. With -offline it only rebuilds the catalog from saved state, and keeps
+// the existing catalog's generatedAt and stats.
 package main
 
 import (
@@ -59,11 +60,19 @@ func main() {
 	if err := st.Save(*statePath); err != nil {
 		lg.Fatalf("save state: %v", err)
 	}
-	cat := pipeline.BuildCatalog(st, stats, cfg.Region, time.Now(), cfg.YouTube.MinDurationMin, cfg.YouTube.MaxDurationMin)
+	cat := pipeline.BuildCatalog(st, stats, cfg.Region, time.Now(), cfg.YouTube.MinDurationMin, cfg.YouTube.MaxDurationMin, cfg.UnsafeIDs, cfg.NotHiddenIDs, cfg.AgeTiers)
+	// Reported even when the catalog is kept, and never fatal: the workflow
+	// turns a broken signal red after state and catalog are saved.
+	if err := pipeline.Report(os.Stdout, stats, cat.Items, *offline, os.Getenv); err != nil {
+		lg.Printf("report: %v", err)
+	}
 	if len(cat.Items) == 0 {
 		// Never replace a working catalog with an empty one (e.g. missing keys).
 		lg.Printf("catalog would be empty; keeping the existing %s", *outPath)
 		return
+	}
+	if err := pipeline.KeepDataAge(&cat, *outPath, *offline); err != nil {
+		lg.Fatal(err)
 	}
 	if err := pipeline.WriteJSON(*outPath, cat); err != nil {
 		lg.Fatalf("write catalog: %v", err)

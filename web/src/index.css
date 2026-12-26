@@ -138,11 +138,18 @@ input[type="checkbox"] { accent-color: var(--color-gold); }
     radial-gradient(120% 70% at 50% 10%, transparent 30%, color-mix(in srgb, var(--color-ground) 55%, transparent) 60%, var(--color-ground) 92%),
     linear-gradient(180deg, color-mix(in srgb, var(--color-ground) 15%, transparent) 0%, color-mix(in srgb, var(--color-ground) 38%, transparent) 45%, var(--color-ground) 100%);
 }
+/* A soft patch of page colour behind the home headline, over the posters. */
+.hero-scrim {
+  --scrim: color-mix(in srgb, var(--color-ground) 60%, transparent);
+  background: var(--scrim);
+  box-shadow: 0 0 40px 40px var(--scrim);
+  border-radius: 24px;
+}
 /* Laptop: the wall fills the window and darkens towards the choices on the right. */
 @media (min-width: 64rem) {
   .wall-fade {
     background:
-      linear-gradient(90deg, color-mix(in srgb, var(--color-ground) 10%, transparent) 0%, color-mix(in srgb, var(--color-ground) 50%, transparent) 45%, color-mix(in srgb, var(--color-ground) 96%, transparent) 64%),
+      linear-gradient(90deg, color-mix(in srgb, var(--color-ground) 10%, transparent) 0%, color-mix(in srgb, var(--color-ground) 50%, transparent) 45%, color-mix(in srgb, var(--color-ground) 96%, transparent) 55%),
       linear-gradient(0deg, color-mix(in srgb, var(--color-ground) 70%, transparent) 0%, transparent 40%);
   }
 }

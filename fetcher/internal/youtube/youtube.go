@@ -24,7 +24,9 @@ type Client struct {
 }
 
 func New(key, region string) *Client {
-	return &Client{http: httpx.New(100 * time.Millisecond), key: key, region: region}
+	h := httpx.New(100 * time.Millisecond)
+	h.Secrets = []string{key}
+	return &Client{http: h, key: key, region: region}
 }
 
 func (c *Client) get(ctx context.Context, path string, q url.Values, cost int, out any) error {

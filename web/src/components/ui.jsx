@@ -29,7 +29,8 @@ export function spotlightMove(e) {
   e.currentTarget.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`)
 }
 
-export function Chip({ on, onClick, children }) {
+// `shape`: the corner rounding and padding, for chips with more than a word.
+export function Chip({ on, disabled, onClick, shape = 'rounded-full px-4', children }) {
   // Selecting a chip pops it with a soft ripple, but only when tapped:
   // chips already selected when a screen opens stay still. (Held in state:
   // a class added straight to the element is wiped by React's next render.)
@@ -42,10 +43,11 @@ export function Chip({ on, onClick, children }) {
     <button
       type="button"
       aria-pressed={on}
+      disabled={disabled}
       onClick={tap}
       onAnimationEnd={(e) => { if (e.target === e.currentTarget && e.animationName === 'chip-pop') setPopping(false) }}
-      className={`relative inline-flex min-h-11 items-center justify-center rounded-full border px-4 text-[15px] font-medium transition-[background-color,border-color,color] duration-200 ${
-        on ? 'border-sel bg-sel font-semibold text-sel-ink' : 'border-line bg-card text-soft hover:border-gold hover:text-ink'
+      className={`relative inline-flex min-h-11 items-center justify-center border ${shape} text-[15px] font-medium transition-[background-color,border-color,color] duration-200 ${
+        on ? 'border-sel bg-sel font-semibold text-sel-ink' : 'border-line bg-card text-soft enabled:hover:border-gold enabled:hover:text-ink disabled:opacity-50'
       } ${popping ? 'chip-pop' : ''}`}
     >
       {children}
@@ -53,11 +55,12 @@ export function Chip({ on, onClick, children }) {
   )
 }
 
-export function Section({ title, hint, children }) {
+// `headingRef`: lets a screen move focus to the heading.
+export function Section({ title, hint, headingRef, children }) {
   return (
     <section className="flex flex-col gap-2.5">
       <div className="flex flex-col gap-0.5">
-        <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">{title}</h2>
+        <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined} className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">{title}</h2>
         {hint && <p className="text-[13px] text-muted">{hint}</p>}
       </div>
       {children}
@@ -65,16 +68,31 @@ export function Section({ title, hint, children }) {
   )
 }
 
-// `small`: a little tighter on phones, for headers with several buttons.
-export function IconButton({ label, onClick, small = false, children }) {
+export function IconButton({ label, onClick, children }) {
   return (
     <button
       type="button"
       aria-label={label}
       onClick={onClick}
-      className={`relative flex size-11 shrink-0 items-center justify-center rounded-xl border border-line bg-card/60 text-ink backdrop-blur-md transition-colors hover:border-gold hover:bg-card ${small ? 'max-sm:size-10' : ''}`}
+      className="relative flex size-11 shrink-0 items-center justify-center rounded-xl border border-line bg-card/60 text-ink backdrop-blur-md transition-colors hover:border-gold hover:bg-card"
     >
       {children}
+    </button>
+  )
+}
+
+// A header destination: the icon with its name under it. `label` is the
+// accessible name (it contains `text`, the visible one).
+export function NavButton({ label, text, onClick, children }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className="relative flex h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-line bg-card/85 text-ink backdrop-blur-md transition-colors hover:border-gold hover:bg-card"
+    >
+      <span className="flex h-6 items-center justify-center">{children}</span>
+      <span className="text-[11px] leading-none font-medium">{text}</span>
     </button>
   )
 }
@@ -97,7 +115,7 @@ export function PlatformIcons({ providers, logos }) {
   const known = (providers ?? []).filter((p) => PLATFORM_MARKS[p])
   if (!known.length) return null
   return (
-    <div className="flex flex-wrap gap-1" aria-label={`On ${known.map((p) => PLATFORM_MARKS[p].name).join(', ')}`}>
+    <div role="img" className="flex flex-wrap gap-1" aria-label={`On ${known.map((p) => PLATFORM_MARKS[p].name).join(', ')}`}>
       {known.map((p) => {
         const m = PLATFORM_MARKS[p]
         if (logos?.[p]) {
@@ -132,6 +150,9 @@ const posterSizes = {
   card: 'h-[138px] w-[92px] shadow-xl shadow-black/40 lg:aspect-[2/3] lg:h-auto lg:w-full',
 }
 
+// Alt text rule: when the title is visible text in the same card or button,
+// use alt="" (it would be read twice). A poster standing alone takes the title
+// as its alt. Never "poster of".
 export function Poster({ item, count = 1, size = 'md' }) {
   const [bg, fg] = tints[hash(item.id) % tints.length]
   const dims = posterSizes[size] ?? posterSizes.md
@@ -146,7 +167,7 @@ export function Poster({ item, count = 1, size = 'md' }) {
     )
   }
   return (
-    <div className={`${dims} flex shrink-0 flex-col items-center justify-center gap-1 rounded-[10px]`} style={{ background: bg, color: fg }}>
+    <div aria-hidden="true" className={`${dims} flex shrink-0 flex-col items-center justify-center gap-1 rounded-[10px]`} style={{ background: bg, color: fg }}>
       <Play size={24} />
       {count > 1 && <span className="text-xs font-bold">× {count}</span>}
     </div>

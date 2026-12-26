@@ -2,6 +2,9 @@
 // household can watch right now, score it with the weights the family's
 // feedback has tuned, and choose 3 picks that differ from each other.
 
+import ageTiers from './age_tiers.json' with { type: 'json' }
+import { LEVELS, levelId } from './levels.js'
+
 export const TIMES = [
   { id: '20', label: '20 min', lo: 12, hi: 25, target: 20 },
   { id: '30', label: '30 min', lo: 20, hi: 36, target: 30 },
@@ -21,16 +24,7 @@ export const MOODS = [
   { id: 'anime', label: 'Anime' },
 ]
 
-// Age rating, in the style of Indian certificates. `max` is the oldest
-// certificate age allowed; unrated titles fall back to the family-safe check.
-export const WHO = [
-  { id: 'all', label: 'Whole gang', ages: 'U · any age', max: 7 },
-  { id: '13', label: 'Teens around', ages: '13+', max: 13 },
-  { id: '18', label: 'Kids asleep', ages: '18+', max: Infinity },
-]
-// Older saves used who's watching.
-const LEGACY_WHO = { family: 'all', kids: 'all', adults: '18' }
-export const whoId = (who) => LEGACY_WHO[who] ?? (WHO.some((w) => w.id === who) ? who : 'all')
+export { LEVELS, levelId }
 
 // A certificate's minimum age: CBFC (U, U/A 7+, U/A 13+, U/A 16+, A) plus
 // the common US ones TMDB sometimes has. Null when there isn't one we know.
@@ -44,6 +38,75 @@ export function certAge(cert) {
   if (c === 'A' || c === 'S' || c === '18+' || c === 'R' || c === 'NC-17' || c === 'TV-MA') return 18
   return null
 }
+
+// Copies of `unsafeIds` and the familySafe curated channels in
+// fetcher/config.json, and of the tiers in fetcher/age_tiers.json
+// (age_tiers.json here), which the catalogue doesn't carry. catalog.test.js
+// fails when they drift apart.
+export const AGE_TIERS = ageTiers // id -> 'all' | '13' | '16' | '18'
+export const UNSAFE_IDS = new Set(['tmdb:tv:39340']) // 2 Broke Girls, "U" on TMDB
+export const SAFE_CHANNELS = new Set(['Dude Perfect'])
+
+const RISKY_GENRES = new Set(['Crime', 'Thriller', 'Horror', 'War', 'War & Politics', 'Mystery'])
+// Animation alone is not here: plenty of anime is for adults.
+const KID_GENRES = new Set(['Family', 'Kids'])
+const hasGenre = (item, set) => (item.genres ?? []).some((g) => set.has(g))
+
+// The strictest age known from the Indian and US certificates, or null.
+function strictestAge(item) {
+  const ages = [certAge(item.cert), certAge(item.certUS)].filter((a) => a !== null)
+  return ages.length ? Math.max(...ages) : null
+}
+
+// Ages of the reviewed tiers. A title nobody has reviewed counts as 18.
+const TIER_AGES = { all: 0, 13: 13, 16: 16, 18: 18 }
+
+// The age that counts (ADR 0001, Amendments C and E). The same rule as effectiveAge in
+// fetcher/internal/pipeline/catalog.go; change both together.
+function effectiveAge(item) {
+  const age = strictestAge(item)
+  const ratedUS = certAge(item.certUS) !== null
+  const tier = TIER_AGES[AGE_TIERS[item.id]]
+  // TMDB's Indian "U" on TV is unreliable (The Handmaid's Tale has one), so a
+  // mild certificate needs a US rating or a kids genre to back it up, and on a
+  // risky show it never counts.
+  const unproven = item.kind === 'tv' && age <= 7 && !hasGenre(item, KID_GENRES) && (!ratedUS || hasGenre(item, RISKY_GENRES))
+  if (age === null || unproven) return tier ?? 18
+  // A tier can raise a certificate, Indian or US, never lower it.
+  return Math.max(age, tier ?? 0)
+}
+
+// Spicy only, whatever the age says.
+const notForKids = (item) => UNSAFE_IDS.has(item.id) || (item.aspects?.notkids ?? 0) >= 0.1
+// YouTube has no certificates or tiers: only the curated channels are for kids.
+const ageFor = (item) => (item.kind !== 'youtube' ? effectiveAge(item) : SAFE_CHANNELS.has(item.channel) ? 0 : 18)
+
+// The Sweet rule (ADR 0001, Amendments A, C and E), also what "Family-safe only"
+// applies. The same rule as familySafe in
+// fetcher/internal/pipeline/catalog.go; change both together. It is applied
+// again here because a phone can hold an old catalogue: its `safe: false`
+// counts, its `safe: true` isn't enough.
+function isSafe(item) {
+  if (!item.safe || notForKids(item) || (item.aspects?.dark ?? 0) >= 0.1) return false
+  if (hasGenre(item, RISKY_GENRES) && !hasGenre(item, KID_GENRES)) return false
+  return ageFor(item) <= 7
+}
+
+// The mildest spice level that shows this title (ADR 0001, Amendment B).
+export function levelOf(item) {
+  if (isSafe(item)) return 'sweet'
+  if (notForKids(item)) return 'spicy'
+  const age = ageFor(item)
+  return age <= 13 ? 'tangy' : age <= 16 ? 'masaledar' : 'spicy'
+}
+
+const heat = (id) => LEVELS.findIndex((l) => l.id === id)
+
+// Setup's "Family-safe only" is a parent lock: Sweet, whatever was chosen.
+export const levelFor = (settings, who) => (settings.familySafe ? 'sweet' : levelId(who))
+
+// Levels are cumulative: each one shows everything up to its heat.
+const suitsLevel = (item, settings, who) => heat(levelOf(item)) <= heat(levelFor(settings, who))
 
 export const DEFAULT_WEIGHTS = { q: 0.3, r: 0.25, p: 0.2, g: 0.15, f: 0.1 }
 
@@ -137,14 +200,7 @@ function allowed(item, settings, who) {
   const platforms = new Set(settings.platforms)
   if (!item.providers.some((p) => platforms.has(p))) return false
   if (settings.otherLanguages === false && isSubtitled(item, settings)) return false
-  // Setup's "Family-safe only" is a hard limit, whatever rating is chosen.
-  if (settings.familySafe && !item.safe) return false
-  const max = WHO.find((w) => w.id === whoId(who)).max
-  if (max === Infinity) return true
-  const age = certAge(item.cert)
-  if (age === null) return item.safe // unrated: trust the family-safe check
-  // U also respects what viewers said (e.g. "not for kids").
-  return age <= max && (max >= 13 || item.safe)
+  return suitsLevel(item, settings, who)
 }
 
 /**
@@ -160,6 +216,7 @@ export function pick(catalog, store, ask, rng = Math.random, keep = null) {
   const w = { ...DEFAULT_WEIGHTS, ...(store.weights ?? {}) }
   const { taken, liked, disliked, saved, recentShown } = historySets(store)
   const byId = new Map(catalog.items.map((it) => [it.id, it]))
+  const recent = { titles: recentShown, channels: channelCounts(recentShown, byId) }
   const items = (ids) => ids.map((id) => byId.get(id)).filter(Boolean)
   const taste = { liked: items(liked), disliked: items(disliked), saved: items(saved) }
   const vault = new Set(store.vault ?? []) // ids in the owner's Vault (not saved in the store)
@@ -182,7 +239,7 @@ export function pick(catalog, store, ask, rng = Math.random, keep = null) {
     const f = fit(item, slot)
     if (item.kind === 'youtube' && f.short && rel >= 0.15) shortVideos.push({ item, rel })
     if (f.score <= 0 || f.short) continue
-    const c = scoreOne(item, rel, f, w, taste, recentShown)
+    const c = scoreOne(item, rel, f, w, taste, recent)
     // Asking for anime is asking for Japanese with subtitles: no penalty then.
     if (isSubtitled(item, store.settings) && mood !== 'anime') c.score -= SUBTITLE_PENALTY
     // The owner's hand-picked must-watch titles get a nudge and say so.
@@ -194,28 +251,34 @@ export function pick(catalog, store, ask, rng = Math.random, keep = null) {
   }
 
   // Two short videos that together fill the slot (the YouTube "double bill").
-  for (const combo of combos(shortVideos, slot)) {
-    candidates.push(scoreCombo(combo, w, taste, recentShown, slot))
-  }
+  // The best few compete with everything else; the rest are only for a slot
+  // that would otherwise stay empty.
+  const doubles = combos(shortVideos, slot).map((c) => scoreCombo(c, w, taste, recent, slot))
+  candidates.push(...doubles.slice(0, 4))
+  const spare = doubles.slice(4)
 
   // Mood is a filter when there is enough to choose from, a preference otherwise.
-  let pool = candidates
+  // Each tier is only used when the ones before it have nothing available.
+  let tiers = [candidates, spare]
   let moodMatched = true
   if (moods.length) {
-    const strict = candidates.filter((c) => c.factors.r >= 0.2)
+    const onMood = (c) => c.factors.r >= 0.2
+    const strict = candidates.filter(onMood)
     moodMatched = strict.length >= 3
-    pool = strict.length >= 6 ? strict : candidates
+    if (strict.length >= 6) tiers = [strict, spare.filter(onMood), [...candidates, ...spare].filter((c) => !onMood(c))]
   }
-  pool.sort((a, b) => b.score - a.score)
+  for (const t of tiers) t.sort((a, b) => b.score - a.score)
 
   let picks = []
   if (keep) {
     picks = [...keep]
   } else {
-    const cont = continuePick(store, byId, slot)
+    const cont = continuePick(store, byId, slot, ask.who)
     if (cont) picks.push(cont)
   }
-  return { picks: diversify(pool, picks, 3, rng), poolSize: pool.length, moodMatched }
+  // Asking for only anime is asking for Japanese, so no local title is pushed in.
+  const wantLocal = !(moods.length === 1 && moods[0] === 'anime')
+  return { picks: diversify(tiers, picks, 3, rng, store.settings.languages, wantLocal), poolSize: tiers[0].length, moodMatched }
 }
 
 function personalOf(item, taste) {
@@ -237,11 +300,26 @@ function personalOf(item, taste) {
   return { value: plus - 0.7 * minus, because: best, via }
 }
 
-function scoreOne(item, rel, f, w, taste, recentShown) {
+// How often each channel was shown lately, from the titles that were shown.
+function channelCounts(recentShown, byId) {
+  const counts = new Map()
+  for (const [id, n] of recentShown) {
+    const channel = byId.get(id)?.channel
+    if (channel) counts.set(channel, (counts.get(channel) ?? 0) + n)
+  }
+  return counts
+}
+
+// Don't keep showing the same skipped title, and rest its channel for a while too.
+function shownPenalty(item, recent) {
+  return 0.08 * (recent.titles.get(item.id) ?? 0) + Math.min(0.3, 0.1 * (recent.channels.get(item.channel) ?? 0))
+}
+
+function scoreOne(item, rel, f, w, taste, recent) {
   const personal = personalOf(item, taste)
   const factors = { q: item.q ?? 0, r: rel, p: personal.value, g: item.gem ?? 0, f: f.score }
   let score = FACTORS.reduce((s, k) => s + w[k] * factors[k], 0)
-  score -= 0.08 * (recentShown.get(item.id) ?? 0) // don't keep showing the same skipped title
+  score -= shownPenalty(item, recent)
   return {
     key: item.id, kind: item.kind === 'tv' ? 'episodes' : 'single', items: [item],
     minutes: f.minutes, episodes: f.episodes, factors, score,
@@ -249,23 +327,32 @@ function scoreOne(item, rel, f, w, taste, recentShown) {
   }
 }
 
+// Pairs of short videos that fill the slot, best first, never two from one channel.
 function combos(shorts, slot) {
   shorts.sort((a, b) => (b.item.q + b.rel) - (a.item.q + a.rel))
-  const top = shorts.slice(0, 12)
+  // At most 2 per channel, so one busy channel can't crowd out the others.
+  const perChannel = new Map()
+  const top = shorts.filter(({ item: { channel } }) => {
+    if (!channel) return true
+    const n = (perChannel.get(channel) ?? 0) + 1
+    perChannel.set(channel, n)
+    return n <= 2
+  }).slice(0, 12)
   const out = []
   for (let i = 0; i < top.length; i++) {
     for (let j = i + 1; j < top.length; j++) {
       const a = top[i].item
       const b = top[j].item
+      if (a.channel && a.channel === b.channel) continue
       const total = a.runtime + b.runtime
       if (total >= slot.lo && total <= slot.hi) out.push({ a: top[i], b: top[j], total })
     }
   }
   out.sort((x, y) => (y.a.rel + y.b.rel + y.a.item.q + y.b.item.q) - (x.a.rel + x.b.rel + x.a.item.q + x.b.item.q))
-  return out.slice(0, 4)
+  return out
 }
 
-function scoreCombo(c, w, taste, recentShown, slot) {
+function scoreCombo(c, w, taste, recent, slot) {
   const pa = personalOf(c.a.item, taste)
   const pb = personalOf(c.b.item, taste)
   const factors = {
@@ -276,7 +363,7 @@ function scoreCombo(c, w, taste, recentShown, slot) {
     f: 1 - Math.abs(slot.target - c.total) / slot.target * 0.6,
   }
   let score = FACTORS.reduce((s, k) => s + w[k] * factors[k], 0)
-  score -= 0.08 * ((recentShown.get(c.a.item.id) ?? 0) + (recentShown.get(c.b.item.id) ?? 0))
+  score -= shownPenalty(c.a.item, recent) + shownPenalty(c.b.item, recent)
   return {
     key: `combo:${c.a.item.id}+${c.b.item.id}`, kind: 'combo', items: [c.a.item, c.b.item],
     minutes: c.total, factors, score,
@@ -284,18 +371,44 @@ function scoreCombo(c, w, taste, recentShown, slot) {
   }
 }
 
+// How much more alike two titles in the same language count as, in a home with
+// several languages.
+const SAME_LANG_SIM = 0.2
+
+// At least one pick is in a home language other than English, unless the best
+// one scores further than this below the best title available.
+const LOCAL_MARGIN = 0.2
+
 // MMR (maximal marginal relevance): each next pick trades a little score for
-// being different from what's already chosen. The last slot explores.
-function diversify(pool, chosen, n, rng) {
+// being different from what's already chosen. The last slot goes to a local
+// title if there is none yet, and otherwise sometimes explores.
+function diversify(tiers, chosen, n, rng, languages, wantLocal) {
+  const isLocal = (p) => p.items.some((i) => i.lang !== 'en' && languages.includes(i.lang))
   const out = [...chosen]
-  const used = new Set(out.flatMap((p) => p.items.map((i) => i.id)))
+  const used = new Set()
+  const usedChannels = new Set()
+  const usedLangs = new Set()
+  const use = (p) => {
+    for (const i of p.items) {
+      used.add(i.id)
+      if (i.channel) usedChannels.add(i.channel)
+      if (i.lang) usedLangs.add(i.lang)
+    }
+  }
+  out.forEach(use)
+  // Never the same title or YouTube channel twice, even if a slot stays empty.
+  const free = (c) => !c.items.some((i) => used.has(i.id) || usedChannels.has(i.channel))
   const lambda = 0.7
-  while (out.length < n && pool.length) {
+  while (out.length < n) {
     const explore = out.length === n - 1 && rng() < 0.35
-    const avail = pool.filter((c) => !c.items.some((i) => used.has(i.id)))
-    if (!avail.length) break
-    let next
-    if (explore && avail.length > 4) {
+    const avail = tiers.map((t) => t.filter(free)).find((t) => t.length)
+    if (!avail) break
+    let next = wantLocal && out.length === n - 1 && !out.some(isLocal)
+      ? avail.find((c) => isLocal(c) && c.score >= avail[0].score - LOCAL_MARGIN)
+      : null
+    if (next) {
+      // A local pick comes before exploring.
+    } else if (explore && avail.length > 4) {
       // Weighted random from ranks 3–25: a slightly adventurous pick.
       const slice = avail.slice(3, 25)
       const total = slice.reduce((s, c) => s + Math.max(c.score, 0.01), 0)
@@ -316,6 +429,7 @@ function diversify(pool, chosen, n, rng) {
           // With several moods asked for, spread the picks across them.
           if (c.mood && c.mood === p.mood) maxSim = Math.max(maxSim, 0.5)
         }
+        if (languages.length > 1 && c.items.some((i) => usedLangs.has(i.lang))) maxSim += SAME_LANG_SIM
         const mmr = lambda * c.score - (1 - lambda) * maxSim
         if (mmr > best) {
           best = mmr
@@ -324,19 +438,19 @@ function diversify(pool, chosen, n, rng) {
       }
     }
     out.push(next)
-    next.items.forEach((i) => used.add(i.id))
+    use(next)
   }
   return out
 }
 
 // A series the family started and liked comes back as "continue" (it is in
 // the watched set, which is exactly why it gets its own path).
-function continuePick(store, byId, slot) {
+function continuePick(store, byId, slot, who) {
   const last = [...(store.history ?? [])].reverse().find((h) => h.status === 'picked' && h.ep)
   if (!last || last.feedback === 'disliked' || last.feedback === 'unfinished') return null
   if (Date.now() - last.at > 21 * 864e5) return null
   const item = byId.get(last.id)
-  if (!item || item.kind !== 'tv') return null
+  if (!item || item.kind !== 'tv' || !suitsLevel(item, store.settings, who)) return null
   const f = fit(item, slot)
   if (!f.episodes) return null
   const from = last.ep.to + 1
@@ -349,7 +463,8 @@ function continuePick(store, byId, slot) {
 
 function reasonFor(item, f, personal) {
   if (personal.because && f.p >= 0.3) return `Close to ${personal.because.name}, which you ${personal.via}.`
-  if (item.threads >= 3 && item.gem >= 0.6) return `A hidden gem: recommended in ${item.threads} threads, but not widely seen.`
+  // The fetcher decides `hidden` (ADR 0002); an older catalogue without it never makes the claim.
+  if (item.hidden === true && item.threads >= 3) return `A hidden gem: recommended in ${item.threads} threads, but not widely seen.`
   if (item.platforms >= 2) return `People keep recommending it on Reddit and YouTube.`
   if (item.threads >= 3) return `Recommended in ${item.threads} separate threads.`
   if (item.kind === 'youtube' && item.channel) return `From ${item.channel}.`

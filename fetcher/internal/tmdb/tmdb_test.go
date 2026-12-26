@@ -138,3 +138,35 @@ func TestLoadProviderLogos(t *testing.T) {
 		t.Errorf("should ask for movie and tv services in the region: %v", paths)
 	}
 }
+
+func TestEnrichReadsTheUSRating(t *testing.T) {
+	bodies := map[string]string{
+		// Several US releases: the strictest known rating wins, NR and empty don't count.
+		"/movie/1": `{"release_dates":{"results":[
+		  {"iso_3166_1":"US","release_dates":[{"certification":"PG-13"},{"certification":"R"},{"certification":"NR"},{"certification":""}]},
+		  {"iso_3166_1":"IN","release_dates":[{"certification":"UA"}]}]}}`,
+		"/movie/2": `{"release_dates":{"results":[{"iso_3166_1":"US","release_dates":[{"certification":"NR"},{"certification":""}]}]}}`,
+		"/tv/3": `{"content_ratings":{"results":[
+		  {"iso_3166_1":"US","rating":"TV-14"},{"iso_3166_1":"IN","rating":"U"},{"iso_3166_1":"DE","rating":"16"}]}}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(bodies[r.URL.Path]))
+	}))
+	defer srv.Close()
+	BaseURL = srv.URL
+	c := New("tok", "IN")
+
+	for _, tt := range []struct{ id, kind, before, cert, us string }{
+		{"tmdb:movie:1", "movie", "", "UA", "R"},
+		{"tmdb:movie:2", "movie", "PG", "", ""}, // a rating TMDB dropped doesn't linger
+		{"tmdb:tv:3", "tv", "", "U", "TV-14"},
+	} {
+		got := model.Title{ID: tt.id, Kind: tt.kind, CertUS: tt.before}
+		if err := c.Enrich(context.Background(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Certification != tt.cert || got.CertUS != tt.us {
+			t.Errorf("%s: cert %q, US %q; want %q, %q", tt.id, got.Certification, got.CertUS, tt.cert, tt.us)
+		}
+	}
+}

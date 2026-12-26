@@ -31,6 +31,7 @@ func New(token, region string) *Client {
 	h := httpx.New(60 * time.Millisecond)
 	h.Headers["Authorization"] = "Bearer " + token
 	h.Headers["Accept"] = "application/json"
+	h.Secrets = []string{token}
 	return &Client{http: h, region: region, genres: map[string]map[int]string{}, logos: map[string]string{}}
 }
 
@@ -375,6 +376,7 @@ func (c *Client) Enrich(ctx context.Context, t *model.Title) error {
 			t.Certification = r.Rating
 		}
 	}
+	t.CertUS = strictestUS(d)
 	cast := d.Credits.Cast
 	sort.SliceStable(cast, func(i, j int) bool { return cast[i].Order < cast[j].Order })
 	t.Cast = nil
@@ -387,6 +389,30 @@ func (c *Client) Enrich(ctx context.Context, t *model.Title) error {
 		}
 	}
 	return nil
+}
+
+// strictestUS is the US rating with the highest known age, a second opinion on
+// the region's own certificate. Unknown ones (NR, empty) are ignored.
+func strictestUS(d details) string {
+	best, bestAge := "", -1
+	consider := func(cert string) {
+		if age, ok := model.CertAge(cert); ok && age > bestAge {
+			best, bestAge = cert, age
+		}
+	}
+	for _, r := range d.ReleaseDates.Results {
+		if r.Country == "US" {
+			for _, dt := range r.Dates {
+				consider(dt.Certification)
+			}
+		}
+	}
+	for _, r := range d.ContentRatings.Results {
+		if r.Country == "US" {
+			consider(r.Rating)
+		}
+	}
+	return best
 }
 
 // ProviderSlug maps TMDB provider names to stable app slugs.

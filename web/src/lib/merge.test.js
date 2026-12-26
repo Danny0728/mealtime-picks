@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { adoptOnSignIn, mergeStores, pruneStore, stampChanges } from './merge.js'
-import { normalize } from './store.js'
+import { answerFamilySafeNote, normalize } from './store.js'
 
 const S = (o) => normalize(o)
 
@@ -88,4 +88,39 @@ test('pruneStore drops old tombs and caps history', () => {
   assert.deepEqual(Object.keys(s.tombs), ['seen:new'])
   assert.equal(s.history.length, 1000)
   assert.equal(s.history.at(-1).at, 1199)
+})
+
+test('an untouched "Family-safe only" from an older save does not come back through sync', () => {
+  const old = { settings: { familySafe: true }, stamps: { settings: 5 } }
+  const mine = { settings: { familySafe: false }, stamps: {} }
+  assert.equal(mergeStores(mine, old).settings.familySafe, false)
+  assert.equal(mergeStores(old, mine).settings.familySafe, false)
+  const chosen = { settings: { familySafe: true, familySafeSet: true }, stamps: { settings: 9 } }
+  assert.equal(mergeStores(mine, chosen).settings.familySafe, true)
+})
+
+test('an old copy with \"Family-safe only\" on brings the note through sync, until someone answers', () => {
+  const old = { settings: { familySafe: true }, stamps: { settings: 5 } }
+  const mine = { settings: { familySafe: false }, stamps: {} }
+  for (const merged of [mergeStores(mine, old), mergeStores(old, mine)]) {
+    assert.equal(merged.settings.familySafe, false)
+    assert.equal(merged.settings.familySafeWasOn, true)
+  }
+
+  const shown = mergeStores(S(mine), old)
+  for (const turnOn of [true, false]) {
+    const answered = stampChanges(shown, answerFamilySafeNote(shown, turnOn), 10)
+    assert.equal(answered.stamps.settings, 10)
+    for (const merged of [mergeStores(answered, old), mergeStores(old, answered)]) {
+      assert.equal('familySafeWasOn' in merged.settings, false)
+      assert.equal(merged.settings.familySafe, turnOn)
+    }
+  }
+})
+
+test('a couch choice saved by an older app comes through sync as a spice level', () => {
+  const old = { lastAsk: { time: 'any', moods: [], who: '18' }, stamps: { lastAsk: 9 } }
+  const mine = { lastAsk: { time: 'any', moods: [], who: 'sweet' }, stamps: { lastAsk: 5 } }
+  assert.equal(mergeStores(mine, old).lastAsk.who, 'spicy')
+  assert.equal(mergeStores(old, mine).lastAsk.who, 'spicy')
 })

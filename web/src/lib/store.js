@@ -2,6 +2,8 @@
 // Its shape is also the backup file the weekly pipeline reads as
 // data/feedback.json, so feedback here tunes the search for next week.
 
+import { levelId } from './levels.js'
+
 export const KEY = 'mealtime-picks:v1'
 const MAX_HISTORY = 1000
 
@@ -34,14 +36,14 @@ export const SEEN_RATINGS = [
 export function emptyStore() {
   return {
     version: 1,
-    settings: { platforms: ['netflix', 'prime', 'youtube'], languages: ['hi', 'en', 'mr'], familySafe: true, onboarded: false, theme: 'system', otherLanguages: true },
+    settings: { platforms: ['netflix', 'prime', 'youtube'], languages: ['hi', 'en', 'mr'], familySafe: false, onboarded: false, theme: 'system', otherLanguages: true },
     history: [],
     seen: [],
     seenRatings: {}, // id -> 'liked' | 'ok' | 'disliked' for titles watched outside the app
     saved: [],
     watchlist: [], // { id, name, at }: sounds good, not tonight; kept out of the picks
     weights: null,
-    lastAsk: { time: 'any', moods: ['feelgood'], who: 'all' },
+    lastAsk: { time: 'any', moods: ['feelgood'], who: 'sweet' },
     // Sync bookkeeping (see merge.js): when each item last changed or was
     // removed, and whose account this device's data belongs to.
     stamps: {},
@@ -72,12 +74,31 @@ export function save(store) {
   }
 }
 
+// "Family-safe only" used to be on by default. A saved "on" that nobody chose
+// is switched off; Setup sets familySafeSet when the household uses the toggle.
+// familySafeWasOn keeps the note about it on Home until someone answers.
+export function migrateSettings(settings) {
+  return settings.familySafe && !settings.familySafeSet ? { ...settings, familySafe: false, familySafeWasOn: true } : settings
+}
+
+// Any answer about the switched-off lock closes the note on Home. Both return
+// a new store, for update().
+export function answerFamilySafeNote(store, turnOn) {
+  const { familySafeWasOn, ...settings } = store.settings
+  return { ...store, settings: turnOn ? { ...settings, familySafe: true, familySafeSet: true } : settings }
+}
+
+export function toggleFamilySafe(store) {
+  const { familySafeWasOn, ...settings } = store.settings
+  return { ...store, settings: { ...settings, familySafe: !settings.familySafe, familySafeSet: true } }
+}
+
 export function normalize(s) {
   const base = emptyStore()
   return {
     ...base,
     ...s,
-    settings: { ...base.settings, ...(s?.settings ?? {}) },
+    settings: migrateSettings({ ...base.settings, ...(s?.settings ?? {}) }),
     history: Array.isArray(s?.history) ? s.history : [],
     seen: Array.isArray(s?.seen) ? s.seen : [],
     seenRatings: s?.seenRatings && typeof s.seenRatings === 'object' && !Array.isArray(s.seenRatings) ? s.seenRatings : {},
@@ -90,14 +111,10 @@ export function normalize(s) {
   }
 }
 
-// Older saves had who's watching (family / kids / adults); it's an age rating now.
-const WHO_IDS = ['all', '13', '18']
-const LEGACY_WHO = { family: 'all', kids: 'all', adults: '18' }
-
 // Older saves had one `mood`; it's a list now (several moods mean any of them).
-function normalizeAsk(a) {
+export function normalizeAsk(a) {
   const { mood, ...rest } = a
-  const who = LEGACY_WHO[a.who] ?? (WHO_IDS.includes(a.who) ? a.who : 'all')
+  const who = levelId(a.who) // older saves had who's on the couch
   if (Array.isArray(a.moods) && !('mood' in a)) return { ...a, who }
   return { ...rest, moods: mood ? [mood] : [], who }
 }

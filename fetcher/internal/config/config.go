@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 )
 
 type Budgets struct {
@@ -53,6 +55,19 @@ type Config struct {
 	SeedQueries      []string  `json:"seedQueries"`
 	YouTube          YouTube   `json:"youtube"`
 	Instagram        Instagram `json:"instagram"`
+	// Titles that are never family-safe, whatever their certificate says.
+	UnsafeIDs []string `json:"unsafeIds"`
+	// Well-known titles that are never a hidden gem, whatever their votes say.
+	NotHiddenIDs []string `json:"notHiddenIds"`
+	// Reviewed ages for titles without a certificate, by title id. Kept in
+	// age_tiers.json beside the config file.
+	AgeTiers map[string]AgeTier `json:"-"`
+}
+
+// AgeTier is "all" (any age), "13", "16" or "18", with the reason it was chosen.
+type AgeTier struct {
+	Tier   string `json:"tier"`
+	Reason string `json:"reason"`
 }
 
 // Secrets come from environment variables (GitHub Actions secrets).
@@ -79,21 +94,30 @@ func Load(path string) (Config, error) {
 	if c.Region == "" {
 		c.Region = "IN"
 	}
+	tiers := filepath.Join(filepath.Dir(path), "age_tiers.json")
+	if b, err = os.ReadFile(tiers); err != nil {
+		return c, fmt.Errorf("read age tiers: %w", err)
+	}
+	if err := json.Unmarshal(b, &c.AgeTiers); err != nil {
+		return c, fmt.Errorf("parse age tiers: %w", err)
+	}
 	return c, nil
 }
 
 func LoadSecrets() Secrets {
-	ua := os.Getenv("REDDIT_USER_AGENT")
+	// A pasted secret often ends in a newline, which would defeat redaction.
+	env := func(name string) string { return strings.TrimSpace(os.Getenv(name)) }
+	ua := env("REDDIT_USER_AGENT")
 	if ua == "" {
 		ua = "mealtime-picks/0.1 (family recommender; contact via GitHub)"
 	}
 	return Secrets{
-		TMDBToken:          os.Getenv("TMDB_TOKEN"),
-		RedditClientID:     os.Getenv("REDDIT_CLIENT_ID"),
-		RedditClientSecret: os.Getenv("REDDIT_CLIENT_SECRET"),
+		TMDBToken:          env("TMDB_TOKEN"),
+		RedditClientID:     env("REDDIT_CLIENT_ID"),
+		RedditClientSecret: env("REDDIT_CLIENT_SECRET"),
 		RedditUserAgent:    ua,
-		YouTubeKey:         os.Getenv("YOUTUBE_API_KEY"),
-		InstagramToken:     os.Getenv("INSTAGRAM_TOKEN"),
-		InstagramUserID:    os.Getenv("INSTAGRAM_USER_ID"),
+		YouTubeKey:         env("YOUTUBE_API_KEY"),
+		InstagramToken:     env("INSTAGRAM_TOKEN"),
+		InstagramUserID:    env("INSTAGRAM_USER_ID"),
 	}
 }

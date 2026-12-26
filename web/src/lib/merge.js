@@ -3,7 +3,7 @@
 // copies can always be combined: the newest event per item wins, and a
 // device that was offline for days can't undo what happened elsewhere.
 // mergeStores is order-independent and merging a store with itself is a no-op.
-import { normalize } from './store.js'
+import { migrateSettings, normalize, normalizeAsk } from './store.js'
 
 const DAY = 864e5
 const TOMB_DAYS = 90
@@ -93,6 +93,9 @@ export function mergeStores(a, b) {
     const sb = b.stamps?.[k] ?? 0
     out[k] = sa > sb ? a[k] : sb > sa ? b[k] : pickTie(a[k], b[k], true, true)
   }
+  // The other copy may come straight from the server, saved by an older app.
+  if (out.settings) out.settings = migrateSettings(out.settings)
+  if (out.lastAsk) out.lastAsk = normalizeAsk(out.lastAsk)
   out.history = mergeHistory(a.history ?? [], b.history ?? [])
   out.stamps = maxOf(a.stamps, b.stamps)
   out.tombs = maxOf(a.tombs, b.tombs)

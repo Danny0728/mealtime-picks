@@ -2,6 +2,8 @@ package pipeline
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"mealtime/fetcher/internal/config"
 	"mealtime/fetcher/internal/model"
 	"mealtime/fetcher/internal/score"
 	"mealtime/fetcher/internal/similar"
@@ -36,11 +39,13 @@ type Item struct {
 	Rating    float64            `json:"rating,omitempty"` // TMDB average, only with enough votes
 	Votes     int                `json:"votes,omitempty"`
 	Cert      string             `json:"cert,omitempty"`
+	CertUS    string             `json:"certUS,omitempty"`
 	Cast      []string           `json:"cast,omitempty"`
 	Views     int64              `json:"views,omitempty"` // YouTube
 	Safe      bool               `json:"safe"`
 	Quality   float64            `json:"q"`
 	Gem       float64            `json:"gem"`
+	Hidden    bool               `json:"hidden,omitempty"` // less seen than its language peers (ADR 0002)
 	Threads   int                `json:"threads,omitempty"`
 	Platforms int                `json:"platforms,omitempty"`
 	Moods     map[string]float64 `json:"moods,omitempty"`
@@ -63,14 +68,30 @@ type Catalog struct {
 
 const maxItems = 3000
 
+// Few people rate titles in these on TMDB, so a lower vote minimum applies
+// (ADR 0003).
+var smallAudienceLangs = map[string]bool{"mr": true, "ta": true, "te": true, "ml": true}
+
 // A TMDB average from fewer votes than this is too noisy to show.
 const minRatingVotes = 20
 
-var unsafeCerts = map[string]bool{"A": true, "S": true, "UA 16+": true, "18+": true, "R": true, "NC-17": true, "TV-MA": true}
-var riskyGenres = map[string]bool{"Horror": true, "Crime": true, "War": true, "Thriller": true}
+var riskyGenres = map[string]bool{"Crime": true, "Thriller": true, "Horror": true, "War": true, "War & Politics": true, "Mystery": true}
+
+// Animation alone is not here: plenty of anime is for adults.
+var kidGenres = map[string]bool{"Family": true, "Kids": true}
 
 // BuildCatalog scores every title and writes the app's catalog.
-func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, ytMin, ytMax int) Catalog {
+// Titles in unsafeIDs are never marked family-safe, titles in notHiddenIDs are
+// never marked hidden; ageTiers are the reviewed ages.
+func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, ytMin, ytMax int, unsafeIDs, notHiddenIDs []string, ageTiers map[string]config.AgeTier) Catalog {
+	unsafe := map[string]bool{}
+	for _, id := range unsafeIDs {
+		unsafe[id] = true
+	}
+	notHidden := map[string]bool{}
+	for _, id := range notHiddenIDs {
+		notHidden[id] = true
+	}
 	type scored struct {
 		ts  *state.TitleState
 		sig score.Signals
@@ -96,7 +117,7 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 				// No community signal yet: fall back to TMDB ratings, discounted
 				// so real recommendations always outrank them.
 				minVotes := 50
-				if t.Lang == "mr" {
+				if smallAudienceLangs[t.Lang] {
 					minVotes = 15
 				}
 				if t.VoteCount < minVotes || t.VoteAverage < 6.8 {
@@ -144,6 +165,18 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 		return float64(i) / float64(len(gems))
 	}
 
+	// Votes differ hugely by language, so "less seen" is judged within one.
+	votesByLang := map[string][]int{}
+	for _, k := range keep {
+		if t := k.ts.Title; t.Kind != "youtube" {
+			votesByLang[t.Lang] = append(votesByLang[t.Lang], t.VoteCount)
+		}
+	}
+	peers := map[string]score.Peers{}
+	for lang, votes := range votesByLang {
+		peers[lang] = score.NewPeers(votes)
+	}
+
 	// The most-voted titles drive the "tap what you've already seen" grid.
 	byVotes := append([]scored{}, keep...)
 	sort.Slice(byVotes, func(i, j int) bool { return byVotes[i].ts.Title.VoteCount > byVotes[j].ts.Title.VoteCount })
@@ -184,7 +217,10 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 			// YouTube descriptions are mostly links and plugs; the title says enough.
 			it.Views = t.ViewCount
 		} else {
-			it.Overview, it.Cert, it.Cast = trimOverview(t.Overview, 300), t.Certification, t.Cast
+			p := peers[t.Lang]
+			it.Gem = r2(gemRank(k.sig.Gem) * (1 - p.Pct(t.VoteCount)))
+			it.Hidden = !notHidden[t.ID] && p.Hidden(t.VoteCount)
+			it.Overview, it.Cert, it.CertUS, it.Cast = trimOverview(t.Overview, 300), t.Certification, t.CertUS, t.Cast
 			if t.VoteCount >= minRatingVotes {
 				it.Rating, it.Votes = math.Round(t.VoteAverage*10)/10, t.VoteCount
 			}
@@ -197,7 +233,7 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 				it.Moods[m] = math.Max(it.Moods[m], 0.8)
 			}
 		}
-		it.Safe = familySafe(k.ts, k.sig)
+		it.Safe = familySafe(t, k.sig, unsafe, ageTiers)
 		for _, n := range neigh[t.ID] {
 			it.Similar = append(it.Similar, n.ID)
 		}
@@ -218,30 +254,62 @@ func youtubeQuality(ts *state.TitleState, sig score.Signals) float64 {
 	return 0.55*engagement + 0.45*crowd
 }
 
-// familySafe is conservative: anything certified adult, flagged by viewers
-// as not for kids, or dark and unrated, is left out of family mode.
-func familySafe(ts *state.TitleState, sig score.Signals) bool {
-	t := ts.Title
-	if t.Adult {
-		return false
-	}
-	if sig.Aspects["notkids"] >= 0.1 || sig.Aspects["dark"] >= 0.3 {
+// familySafe is the Sweet rule (ADR 0001, Amendments A, C and E): nothing grim or
+// risky, and for age 7 at most (see effectiveAge). The picker applies
+// the same rule (isSafe in web/src/lib/picker.js); change both together.
+func familySafe(t model.Title, sig score.Signals, unsafeIDs map[string]bool, tiers map[string]config.AgeTier) bool {
+	if t.Adult || unsafeIDs[t.ID] || sig.Aspects["notkids"] >= 0.1 || sig.Aspects["dark"] >= 0.1 {
 		return false
 	}
 	if t.Kind == "youtube" {
-		return t.ChannelSafe || sig.Aspects["family"] >= 0.15
+		return t.ChannelSafe
 	}
-	if unsafeCerts[strings.ToUpper(strings.TrimSpace(t.Certification))] {
+	if hasGenre(t, riskyGenres) && !hasGenre(t, kidGenres) {
 		return false
 	}
-	if t.Certification == "" {
-		for _, g := range t.Genres {
-			if riskyGenres[g] {
-				return false
-			}
+	return effectiveAge(t, tiers) <= 7
+}
+
+// Ages of the reviewed tiers. A title nobody has reviewed counts as 18.
+var tierAges = map[string]int{"all": 0, "13": 13, "16": 16, "18": 18}
+
+// effectiveAge is the age that counts (ADR 0001, Amendments C and E). The picker
+// applies the same rule (effectiveAge in web/src/lib/picker.js); change both
+// together.
+func effectiveAge(t model.Title, tiers map[string]config.AgeTier) int {
+	age, rated := strictestAge(t)
+	_, ratedUS := model.CertAge(t.CertUS)
+	tier, tiered := tierAges[tiers[t.ID].Tier]
+	// TMDB's Indian "U" on TV is unreliable (The Handmaid's Tale has one), so a
+	// mild certificate needs a US rating or a kids genre to back it up, and on
+	// a risky show it never counts.
+	unproven := t.Kind == "tv" && age <= 7 && !hasGenre(t, kidGenres) && (!ratedUS || hasGenre(t, riskyGenres))
+	switch {
+	case !rated || unproven:
+		if tiered {
+			return tier
+		}
+		return 18
+	default:
+		// A tier can raise a certificate, Indian or US, never lower it.
+		return max(age, tier)
+	}
+}
+
+// strictestAge is the higher of the Indian and US ages; false when neither is known.
+func strictestAge(t model.Title) (int, bool) {
+	in, okIN := model.CertAge(t.Certification)
+	us, okUS := model.CertAge(t.CertUS)
+	return max(in, us), okIN || okUS
+}
+
+func hasGenre(t model.Title, set map[string]bool) bool {
+	for _, g := range t.Genres {
+		if set[g] {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // TMDB's genre id for animation, in both the movie and tv lists.
@@ -278,6 +346,28 @@ func trimOverview(s string, max int) string {
 		return head[:i] + "…"
 	}
 	return head
+}
+
+// KeepDataAge carries generatedAt and stats over from the catalogue at path
+// into an offline rebuild, which fetched nothing new. A normal run, or one
+// with no catalogue there yet, keeps its own.
+func KeepDataAge(cat *Catalog, path string, offline bool) error {
+	if !offline {
+		return nil
+	}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var old Catalog
+	if err := json.Unmarshal(b, &old); err != nil {
+		return fmt.Errorf("existing catalogue %s: %w", path, err)
+	}
+	cat.GeneratedAt, cat.Stats = old.GeneratedAt, old.Stats
+	return nil
 }
 
 func WriteJSON(path string, v any) error {

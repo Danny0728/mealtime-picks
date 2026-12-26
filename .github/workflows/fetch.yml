@@ -6,7 +6,9 @@ on:
     - cron: "37 22 * * *"
   workflow_dispatch:
 
+# Must cover everything deploy.yml asks for, or GitHub refuses to start the run.
 permissions:
+  checks: write
   contents: write
   pages: write
   id-token: write
@@ -19,6 +21,8 @@ jobs:
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      signal: ${{ steps.fetcher.outputs.signal }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,6 +43,7 @@ jobs:
           go-version-file: fetcher/go.mod
 
       - name: Run fetcher
+        id: fetcher
         working-directory: fetcher
         env:
           TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
@@ -77,6 +82,18 @@ jobs:
             git commit -m "Daily catalog $(date -u +%F)"
             git push
           fi
+
+  # Red when no community source worked. The catalog is still saved and
+  # deployed, so nothing may depend on this job.
+  signal-check:
+    needs: fetch
+    if: needs.fetch.outputs.signal == 'broken'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Community signal is broken
+        run: |
+          echo "::error::No community source worked. See the summary of the fetch job and check the Reddit, YouTube and Instagram secrets."
+          exit 1
 
   # Pushes made by this workflow don't trigger other workflows, so deploy here.
   deploy:

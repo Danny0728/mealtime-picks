@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ALL_LANGUAGES, ALL_PLATFORMS, exportBackup, importBackup } from '../lib/store.js'
+import { ALL_LANGUAGES, ALL_PLATFORMS, exportBackup, importBackup, toggleFamilySafe } from '../lib/store.js'
 import { preload } from '../lib/sync.js'
+import { coverage, coverageNote, isLow } from '../lib/coverage.js'
 import { Chip, Section } from '../components/ui.jsx'
 import Backdrop from '../components/Backdrop.jsx'
 
@@ -21,7 +22,7 @@ export function Avatar({ user, size = 40 }) {
   const style = { width: size, height: size }
   if (user.photo) return <img src={user.photo} alt="" referrerPolicy="no-referrer" style={style} className="shrink-0 rounded-full object-cover" />
   return (
-    <span style={style} className="flex shrink-0 items-center justify-center rounded-full bg-sel text-sm font-bold text-sel-ink">
+    <span aria-hidden="true" style={style} className="flex shrink-0 items-center justify-center rounded-full bg-sel text-sm font-bold text-sel-ink">
       {user.name.slice(0, 1).toUpperCase()}
     </span>
   )
@@ -84,6 +85,9 @@ export default function Setup({ store, update, go, catalog, account }) {
   const fileRef = useRef(null)
   const [msg, setMsg] = useState(null) // { text, ok }
   const s = store.settings
+  // Unknown until the catalogue has loaded: no badges before that.
+  const counts = catalog.status === 'ready' ? coverage(catalog.data.items, s.platforms) : null
+  const thin = counts ? ALL_LANGUAGES.filter((l) => isLow(counts, l.id)) : []
 
   const toggle = (key, id) =>
     update((st) => {
@@ -95,7 +99,7 @@ export default function Setup({ store, update, go, catalog, account }) {
   const onImport = async (e) => {
     const f = e.target.files?.[0]
     if (!f) return
-    if (!confirm("Import this backup? It replaces everything on this device — history, ratings and watchlist — with what's in the file.")) {
+    if (!confirm("Restore this backup? It replaces the history, ratings and watchlist on this device with what's in the file.")) {
       e.target.value = ''
       return
     }
@@ -104,10 +108,18 @@ export default function Setup({ store, update, go, catalog, account }) {
       update(() => next)
       setMsg({ text: 'Backup restored.', ok: true })
     } catch {
-      setMsg({ text: "That file isn't a Mealtime backup.", ok: false })
+      setMsg({ text: "That file isn't a Mealtime Picks backup.", ok: false })
     }
     e.target.value = ''
   }
+
+  const backupHint = account.checking
+    ? undefined
+    : account.user
+      ? 'Your ratings, seen list and watchlist are saved to your Google account as you go. A backup file is an extra copy, if you want one.'
+      : account.available
+        ? 'Everything is saved on this device only. Sign in above to have it on all your devices, or save a backup file you can restore later.'
+        : 'Everything is saved on this device only. Save a backup file now and then, so you can get it back if this device is lost or cleared.'
 
   const done = () => {
     update((st) => {
@@ -150,7 +162,18 @@ export default function Setup({ store, update, go, catalog, account }) {
       <Section title="Languages">
         <div className="flex flex-wrap gap-2">
           {ALL_LANGUAGES.map((l) => (
-            <Chip key={l.id} on={s.languages.includes(l.id)} onClick={() => toggle('languages', l.id)}>{l.label}</Chip>
+            <Chip key={l.id} on={s.languages.includes(l.id)} onClick={() => toggle('languages', l.id)}>
+              <span className="flex flex-col items-center py-1 leading-tight">
+                {l.label}
+                {thin.includes(l) && <span className="text-[11px] font-normal">few titles yet</span>}
+              </span>
+            </Chip>
+          ))}
+        </div>
+        {/* Kept in the page when empty, so the first line is announced. */}
+        <div aria-live="polite" className="flex flex-col gap-1 empty:-mt-2.5">
+          {thin.filter((l) => s.languages.includes(l.id)).map((l) => (
+            <p key={l.id} className="text-[13px] leading-snug text-soft">{coverageNote(counts[l.id] ?? 0, l.label)}</p>
           ))}
         </div>
       </Section>
@@ -177,7 +200,7 @@ export default function Setup({ store, update, go, catalog, account }) {
           type="checkbox"
           className="size-[22px] shrink-0"
           checked={s.familySafe}
-          onChange={() => update((st) => ((st.settings.familySafe = !st.settings.familySafe), st))}
+          onChange={() => update(toggleFamilySafe)}
         />
       </label>
 
@@ -200,13 +223,13 @@ export default function Setup({ store, update, go, catalog, account }) {
         </button>
       </Section>
 
-      <Section title="Your history" hint="Saved on this device only. Export it now and then, and commit it as data/feedback.json so next week's search learns from it.">
+      <Section title="Backup" hint={backupHint}>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => exportBackup(store)} className="min-h-11 rounded-xl border border-line bg-card text-sm font-semibold transition-colors hover:border-gold">
-            Export backup
+            Save a backup
           </button>
           <button type="button" onClick={() => fileRef.current?.click()} className="min-h-11 rounded-xl border border-line bg-card text-sm font-semibold transition-colors hover:border-gold">
-            Import backup
+            Restore a backup
           </button>
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={onImport} />
         </div>
