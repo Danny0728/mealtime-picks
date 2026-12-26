@@ -104,10 +104,20 @@ const listed = (movies, shows = '') => {
 test('films reviewed as older than any-age are not in Sweet', () => {
   const films = listed(
     '687090 31977 894803 584270 368330 313646 11807 237214 247645 127501 117751 318299 456558 426024 606050 15772 ' +
-    '465958 652601 264066 324857 11 354912 1244492 671 557 558 462718 140607 1295026 206324 564221 19625 645484 ' +
+    '465958 652601 264066 11 1244492 671 557 558 462718 140607 1295026 206324 564221 19625 645484 ' +
     '135718 1149791 388333 191714 11518 534075 14752 353898 168245 41053 917 653221 611594 208036 596650 241882 ' +
     '362045 12259 545273 1267244 26237 4254')
   assert.deepEqual(films.filter((it) => eligible(it, 'sweet')).map((it) => it.name), [])
+})
+
+// ADR 0001, Amendment F. Comments can change on any fetch, so `aspects` is
+// stripped: only the tier decides here.
+test('the family animation films the owner rated any-age are in Sweet', () => {
+  // The Lion King, The Incredibles, Coco, Spider-Man: Into the Spider-Verse.
+  const ids = [8587, 9806, 354912, 324857].map((n) => `tmdb:movie:${n}`)
+  assert.deepEqual(ids.map((id) => AGE_TIERS[id]), ['all', 'all', 'all', 'all'])
+  const films = items.filter((it) => ids.includes(it.id))
+  assert.deepEqual(films.filter((it) => !eligible({ ...it, aspects: undefined, safe: true }, 'sweet')).map((it) => it.name), [])
 })
 
 test('titles moved out of Masaledar show at Spicy only', () => {
