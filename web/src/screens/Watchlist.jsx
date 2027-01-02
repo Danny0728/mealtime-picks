@@ -1,7 +1,7 @@
 import { Back, Badge, External, IconButton, OpenLink, PlatformIcons } from '../components/ui.jsx'
 import { CardGrid, TitleCard } from '../components/TitleCard.jsx'
-import { openUrl, platformName } from './Results.jsx'
-import { copyTitleFor } from '../lib/toast.js'
+import { platformName } from './Results.jsx'
+import { openUrl } from '../lib/links.js'
 
 // "Sounds good, not tonight": the family chooses from here themselves; the
 // picker leaves these out until they're watched or removed.
@@ -53,10 +53,7 @@ export default function Watchlist({ store, go, catalog, byId, onWatch, onRemove 
               <div className="grid grid-cols-[1fr_auto] gap-2">
                 <OpenLink
                   href={openUrl(item, platform)}
-                  onClick={() => {
-                    onWatch(w.id)
-                    if (platform !== 'youtube') copyTitleFor(item.name, platformName(platform))
-                  }}
+                  onClick={() => onWatch(w.id)}
                   className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-2 text-sm font-semibold text-primary-ink transition-opacity hover:opacity-90"
                 >
                   Open {platformName(platform)} <External />
