@@ -343,7 +343,7 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 		if i >= half {
 			break
 		}
-		hits, err := yc.Search(ctx, q, "", 10)
+		hits, err := yc.Search(ctx, q, "", 10, time.Time{})
 		searches--
 		if err != nil {
 			p.sourceError(err, "youtube search %q", q)
@@ -374,7 +374,7 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 		if searches <= 0 {
 			break
 		}
-		hits, err := yc.Search(ctx, q, "", 15)
+		hits, err := yc.Search(ctx, q, "", 15, time.Time{})
 		searches--
 		if err != nil {
 			p.sourceError(err, "youtube search %q", q)
@@ -389,7 +389,31 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 		}
 	}
 
-	// 3. Curated channels the family trusts.
+	// 3. The same kind of videos, but uploaded in the last few days. Search
+	// favours old videos with many views, so new ones need their own searches.
+	recent := map[string]bool{}
+	after := p.Now.AddDate(0, 0, -yb.RecentDays)
+	for _, q := range yb.RecentQueries {
+		if searches <= 0 || yb.RecentDays <= 0 {
+			break
+		}
+		hits, err := yc.Search(ctx, q, "", 50, after)
+		searches--
+		if err != nil {
+			p.sourceError(err, "youtube recent search %q", q)
+			continue
+		}
+		mood := queryMood(q)
+		for _, h := range hits {
+			ids = append(ids, h.VideoID)
+			recent[h.VideoID] = true
+			if mood != "" && moodOf[h.VideoID] == nil {
+				moodOf[h.VideoID] = []string{mood}
+			}
+		}
+	}
+
+	// 4. Curated channels the family trusts.
 	safe := map[string]config.Channel{}
 	for _, ch := range yb.CuratedChannels {
 		up, err := yc.ChannelUploads(ctx, ch.ID, 25)
@@ -400,6 +424,7 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 		for _, id := range up {
 			ids = append(ids, id)
 			safe[id] = ch
+			delete(recent, id) // trusted, so no minimum views
 		}
 	}
 
@@ -412,6 +437,9 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 			continue
 		}
 		vid := strings.TrimPrefix(v.ID, "yt:")
+		if _, known := p.State.Titles[v.ID]; recent[vid] && !known && v.ViewCount < yb.RecentMinViews {
+			continue
+		}
 		if ch, ok := safe[vid]; ok {
 			v.ChannelSafe = ch.FamilySafe
 			v.ChannelMoods = ch.Moods
@@ -431,7 +459,29 @@ func (p *Pipeline) youtube(ctx context.Context, langs []string) error {
 		}
 		p.ingestSelf(model.Thread{Platform: "youtube", ID: vid, Venue: v.Channel, Title: v.Name}, v.ID, comments)
 	}
+	p.refreshVideos(ctx, yc)
 	return nil
+}
+
+// refreshVideos updates the saved videos this run didn't come across, so view
+// counts and upload dates stay right (1 quota unit per 50 videos).
+func (p *Pipeline) refreshVideos(ctx context.Context, yc *youtube.Client) {
+	var ids []string
+	for id, ts := range p.State.Titles {
+		if ts.Title.Kind == "youtube" && ts.DetailsAt < p.Now.Unix() {
+			ids = append(ids, strings.TrimPrefix(id, "yt:"))
+		}
+	}
+	slices.Sort(ids)
+	videos, err := yc.Videos(ctx, ids)
+	if err != nil {
+		p.sourceError(err, "youtube refresh")
+	}
+	for _, v := range videos {
+		old := p.State.Titles[v.ID].Title
+		v.ChannelSafe, v.ChannelMoods = old.ChannelSafe, old.ChannelMoods
+		p.State.Upsert(v).DetailsAt = p.Now.Unix()
+	}
 }
 
 func queryMood(q string) string {

@@ -33,11 +33,16 @@ type Channel struct {
 }
 
 type YouTube struct {
-	WatchableQueries      []string  `json:"watchableQueries"`
-	RecommendationQueries []string  `json:"recommendationQueries"`
-	CuratedChannels       []Channel `json:"curatedChannels"`
-	MinDurationMin        int       `json:"minDurationMin"`
-	MaxDurationMin        int       `json:"maxDurationMin"`
+	WatchableQueries      []string `json:"watchableQueries"`
+	RecommendationQueries []string `json:"recommendationQueries"`
+	// Searched for uploads from the last RecentDays only; videos with fewer
+	// than RecentMinViews are left out.
+	RecentQueries   []string  `json:"recentQueries"`
+	RecentDays      int       `json:"recentDays"`
+	RecentMinViews  int64     `json:"recentMinViews"`
+	CuratedChannels []Channel `json:"curatedChannels"`
+	MinDurationMin  int       `json:"minDurationMin"`
+	MaxDurationMin  int       `json:"maxDurationMin"`
 }
 
 type Instagram struct {

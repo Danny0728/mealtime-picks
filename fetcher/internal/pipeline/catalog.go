@@ -41,7 +41,8 @@ type Item struct {
 	Cert      string             `json:"cert,omitempty"`
 	CertUS    string             `json:"certUS,omitempty"`
 	Cast      []string           `json:"cast,omitempty"`
-	Views     int64              `json:"views,omitempty"` // YouTube
+	Views     int64              `json:"views,omitempty"`     // YouTube
+	Published string             `json:"published,omitempty"` // YouTube upload date, YYYY-MM-DD
 	Safe      bool               `json:"safe"`
 	Quality   float64            `json:"q"`
 	Gem       float64            `json:"gem"`
@@ -216,6 +217,9 @@ func BuildCatalog(st *state.State, stats Stats, region string, now time.Time, yt
 		if t.Kind == "youtube" {
 			// YouTube descriptions are mostly links and plugs; the title says enough.
 			it.Views = t.ViewCount
+			if len(t.PublishedAt) >= 10 {
+				it.Published = t.PublishedAt[:10]
+			}
 		} else {
 			p := peers[t.Lang]
 			it.Gem = r2(gemRank(k.sig.Gem) * (1 - p.Pct(t.VoteCount)))

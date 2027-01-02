@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pick, fit, timeById, updateWeights, certAge, DEFAULT_WEIGHTS, AGE_TIERS, LEVELS, levelOf } from './picker.js'
+import { pick, fit, timeById, updateWeights, certAge, DEFAULT_WEIGHTS, AGE_TIERS, LEVELS, levelOf, isFresh, daysOld } from './picker.js'
 
 const item = (id, o) => ({
   id, kind: 'movie', name: id, lang: 'hi', providers: ['netflix'], safe: true,
@@ -533,4 +533,25 @@ test('replacing one card: a local pick comes in only if none of the kept ones is
   }
   for (const r of RNGS) assert.equal(replace(['us1', 'us2'], r)[2], 'hi1', `rng ${r}`)
   assert.equal(replace(['us1', 'hi1'], [0.9])[2], 'us2')
+})
+
+const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10)
+const upload = (id, o) => item(id, { kind: 'youtube', providers: ['youtube'], channel: id, lang: 'hi', ...o })
+
+test('a video is new for two weeks, and never without a date', () => {
+  assert.equal(isFresh({ published: daysAgo(3) }), true)
+  assert.equal(isFresh({ published: daysAgo(20) }), false)
+  assert.equal(isFresh({ year: 2026 }), false)
+  assert.equal(daysOld({}), null)
+})
+
+test('one of the three picks is a new video when a decent one exists', () => {
+  const old = [1, 2, 3, 4, 5, 6].map((n) => upload(`old${n}`, { q: 0.8, published: daysAgo(120) }))
+  const ask = { time: 'any', moods: [], who: 'spicy' }
+  const fresh = (...items) => pick({ items: [...old, ...items] }, store(), ask, seq(0.9)).picks.filter((p) => isFresh(p.items[0]))
+  const got = fresh(upload('new1', { q: 0.4, published: daysAgo(3) }), upload('new2', { q: 0.4, published: daysAgo(5) }))
+  assert.equal(got.length, 1)
+  assert.match(got[0].reason, /^New from new1/)
+  // Far worse than the rest: being new isn't enough.
+  assert.equal(fresh(upload('bad', { q: 0, gem: 0, published: daysAgo(1) })).length, 0)
 })
