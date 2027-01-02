@@ -43,8 +43,9 @@ type SearchHit struct {
 	Desc      string
 }
 
-// Search costs 100 quota units per call, so the pipeline budgets it.
-func (c *Client) Search(ctx context.Context, query, lang string, max int) ([]SearchHit, error) {
+// Search costs 100 quota units per call, so the pipeline budgets it. A zero
+// after means videos of any age.
+func (c *Client) Search(ctx context.Context, query, lang string, max int, after time.Time) ([]SearchHit, error) {
 	q := url.Values{
 		"part":       {"snippet"},
 		"q":          {query},
@@ -55,6 +56,9 @@ func (c *Client) Search(ctx context.Context, query, lang string, max int) ([]Sea
 	}
 	if lang != "" {
 		q.Set("relevanceLanguage", lang)
+	}
+	if !after.IsZero() {
+		q.Set("publishedAfter", after.UTC().Format(time.RFC3339))
 	}
 	var r struct {
 		Items []struct {
@@ -156,6 +160,7 @@ func (c *Client) Videos(ctx context.Context, ids []string) ([]model.Title, error
 				Channel:       it.Snippet.ChannelTitle,
 				ViewCount:     views,
 				LikeCount:     likes,
+				PublishedAt:   it.Snippet.PublishedAt,
 				DetailsLoaded: true,
 			})
 		}

@@ -32,6 +32,7 @@ type Title struct {
 	ChannelMoods  []string `json:"channelMoods,omitempty"`
 	ViewCount     int64    `json:"viewCount,omitempty"`
 	LikeCount     int64    `json:"likeCount,omitempty"`
+	PublishedAt   string   `json:"publishedAt,omitempty"` // RFC 3339 upload time (video)
 	DetailsLoaded bool     `json:"detailsLoaded,omitempty"`
 }
 

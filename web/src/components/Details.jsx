@@ -1,5 +1,6 @@
 // What a title is, on the card itself, so nobody googles it before opening.
 import { useEffect, useRef, useState } from 'react'
+import { daysOld, isFresh } from '../lib/picker.js'
 import { Badge } from './ui.jsx'
 
 const compact = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 })
@@ -13,11 +14,20 @@ function languageName(code) {
   }
 }
 
+const uploaded = (days) => (days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`)
+
 // `languages` are the household's; anything else is flagged as subtitled.
 export function DetailBadges({ item, languages }) {
   const genres = (item.genres ?? []).slice(0, 2).join(' · ')
   if (item.kind === 'youtube') {
-    return item.views ? <div className="flex flex-wrap gap-1.5"><Badge>{compact.format(item.views)} views</Badge></div> : null
+    const fresh = isFresh(item)
+    if (!item.views && !fresh) return null
+    return (
+      <div className="flex flex-wrap gap-1.5">
+        {fresh && <Badge>New · {uploaded(daysOld(item))}</Badge>}
+        {item.views ? <Badge>{compact.format(item.views)} views</Badge> : null}
+      </div>
+    )
   }
   const subtitled = languages && item.lang && !languages.includes(item.lang)
   if (!item.rating && !item.cert && !genres && !subtitled) return null

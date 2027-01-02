@@ -196,6 +196,23 @@ const SUBTITLE_PENALTY = 0.08
 // A Vault title is a little more likely to come up, still behind a clearly better pick.
 const VAULT_BOOST = 0.06
 
+// A YouTube video counts as new for two weeks after its upload. One of the three
+// picks is new, unless the best new one scores further than FRESH_MARGIN below
+// the best title available.
+const FRESH_DAYS = 14
+const FRESH_MARGIN = 0.25
+
+// Whole days since a video was uploaded, or null when the date isn't known.
+export function daysOld(item, now = Date.now()) {
+  const at = Date.parse(item.published ?? '')
+  return Number.isNaN(at) ? null : Math.max(0, Math.floor((now - at) / 864e5))
+}
+
+export function isFresh(item) {
+  const d = daysOld(item)
+  return d !== null && d <= FRESH_DAYS
+}
+
 function allowed(item, settings, who) {
   const platforms = new Set(settings.platforms)
   if (!item.providers.some((p) => platforms.has(p))) return false
@@ -381,9 +398,11 @@ const LOCAL_MARGIN = 0.2
 
 // MMR (maximal marginal relevance): each next pick trades a little score for
 // being different from what's already chosen. The last slot goes to a local
-// title if there is none yet, and otherwise sometimes explores.
+// title if there is none yet, and otherwise sometimes explores. From the second
+// slot on, a new video goes in if there is none yet.
 function diversify(tiers, chosen, n, rng, languages, wantLocal) {
   const isLocal = (p) => p.items.some((i) => i.lang !== 'en' && languages.includes(i.lang))
+  const hasFresh = (p) => p.items.some(isFresh)
   const out = [...chosen]
   const used = new Set()
   const usedChannels = new Set()
@@ -406,8 +425,11 @@ function diversify(tiers, chosen, n, rng, languages, wantLocal) {
     let next = wantLocal && out.length === n - 1 && !out.some(isLocal)
       ? avail.find((c) => isLocal(c) && c.score >= avail[0].score - LOCAL_MARGIN)
       : null
+    if (!next && out.length >= n - 2 && !out.some(hasFresh)) {
+      next = avail.find((c) => hasFresh(c) && c.score >= avail[0].score - FRESH_MARGIN)
+    }
     if (next) {
-      // A local pick comes before exploring.
+      // A local or new pick comes before exploring.
     } else if (explore && avail.length > 4) {
       // Weighted random from ranks 3–25: a slightly adventurous pick.
       const slice = avail.slice(3, 25)
@@ -465,6 +487,7 @@ function reasonFor(item, f, personal) {
   if (personal.because && f.p >= 0.3) return `Close to ${personal.because.name}, which you ${personal.via}.`
   // The fetcher decides `hidden` (ADR 0002); an older catalogue without it never makes the claim.
   if (item.hidden === true && item.threads >= 3) return `A hidden gem: recommended in ${item.threads} threads, but not widely seen.`
+  if (isFresh(item)) return `New${item.channel ? ` from ${item.channel}` : ''}, uploaded in the last two weeks.`
   if (item.platforms >= 2) return `People keep recommending it on Reddit and YouTube.`
   if (item.threads >= 3) return `Recommended in ${item.threads} separate threads.`
   if (item.kind === 'youtube' && item.channel) return `From ${item.channel}.`

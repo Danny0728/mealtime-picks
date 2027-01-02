@@ -13,7 +13,7 @@
     "redditQueries": 40,
     "redditThreadsPerQuery": 10,
     "redditTrustedSubSearches": 8,
-    "youtubeSearches": 20,
+    "youtubeSearches": 22,
     "youtubeCommentPages": 60,
     "instagramUniqueHashtagsPer7Days": 30
   },
@@ -41,6 +41,18 @@
       "full documentary",
       "marathi stand up comedy"
     ],
+    "recentQueries": [
+      "stand up comedy hindi",
+      "marathi stand up comedy",
+      "tamil stand up comedy",
+      "telugu stand up comedy",
+      "malayalam stand up comedy",
+      "stand up comedy full special",
+      "full documentary",
+      "hindi documentary"
+    ],
+    "recentDays": 14,
+    "recentMinViews": 5000,
     "recommendationQueries": [
       "must watch marathi movies",
       "underrated hindi web series",
