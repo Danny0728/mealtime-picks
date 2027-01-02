@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Back, Badge, Bookmark, External, GridIcon, IconButton, ListIcon, OpenLink, Poster } from '../components/ui.jsx'
 import { CardGrid, TitleCard } from '../components/TitleCard.jsx'
 import { searchCatalog } from '../lib/search.js'
-import { openUrl, platformName } from './Results.jsx'
+import { platformName } from './Results.jsx'
 import { VaultButton } from './Vault.jsx'
-import { copyTitleFor } from '../lib/toast.js'
+import { openUrl } from '../lib/links.js'
 
 // Tiles or list, remembered on this device (a per-viewer convenience).
 const VIEW_KEY = 'mealtime-picks:search-view'
@@ -114,7 +114,6 @@ export default function Search({ store, go, catalog, vault, onSeen, onLater }) {
                 <div className="grid grid-cols-[1fr_auto_auto] gap-2">
                   {platform ? (
                     <OpenLink href={openUrl(item, platform)}
-                      onClick={() => platform !== 'youtube' && copyTitleFor(item.name, platformName(platform))}
                       className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-2 text-sm font-semibold text-primary-ink transition-opacity hover:opacity-90">
                       Open {platformName(platform)} <External />
                     </OpenLink>
@@ -154,7 +153,6 @@ export default function Search({ store, go, catalog, vault, onSeen, onLater }) {
                 <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
                   {platform && (
                     <OpenLink href={openUrl(item, platform)}
-                      onClick={() => platform !== 'youtube' && copyTitleFor(item.name, platformName(platform))}
                       className="flex min-h-9 items-center gap-1 rounded-lg bg-primary px-3 text-[13px] font-semibold text-primary-ink transition-opacity hover:opacity-90">
                       Open <External />
                     </OpenLink>

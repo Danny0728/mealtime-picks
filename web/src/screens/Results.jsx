@@ -4,26 +4,10 @@ import { ALL_PLATFORMS, SEEN_RATINGS } from '../lib/store.js'
 import { Back, Badge, Bookmark, External, IconButton, OpenLink, Poster, Shuffle, spotlightMove } from '../components/ui.jsx'
 import { About, DetailBadges } from '../components/Details.jsx'
 import { VaultButton } from './Vault.jsx'
-import { copyTitleFor } from '../lib/toast.js'
+import { openUrl } from '../lib/links.js'
 
 const label = (list, id) => list.find((x) => x.id === id)?.label
 export const platformName = (id) => ALL_PLATFORMS.find((p) => p.id === id)?.label ?? id
-
-// Where the "Open" button goes. Platform search pages are the most reliable
-// deep link we have; TMDB's watch page (JustWatch data) is the fallback.
-export function openUrl(item, platform) {
-  const q = encodeURIComponent(item.name)
-  switch (platform) {
-    case 'youtube':
-      return item.link || `https://www.youtube.com/results?search_query=${q}`
-    case 'netflix':
-      return `https://www.netflix.com/search?q=${q}`
-    case 'prime':
-      return `https://www.primevideo.com/search/?phrase=${q}`
-    default:
-      return item.link || `https://www.themoviedb.org/search?query=${q}`
-  }
-}
 
 export default function Results({ store, go, results, vault, onPicked, onSeen, onLater, onShuffle }) {
   const { ask, picks } = results
@@ -129,10 +113,7 @@ export default function Results({ store, go, results, vault, onPicked, onSeen, o
               <div className="grid grid-cols-[1fr_auto_auto] gap-2">
                 <OpenLink
                   href={openUrl(main, platform)}
-                  onClick={() => {
-                    onPicked(p)
-                    if (platform !== 'youtube') copyTitleFor(main.name, platformName(platform))
-                  }}
+                  onClick={() => onPicked(p)}
                   className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-2 text-sm font-semibold text-primary-ink transition-opacity hover:opacity-90"
                 >
                   {p.kind === 'combo' ? 'Play first' : `Open ${platformName(platform)}`} <External />
